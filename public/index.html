@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#153d39"><meta name="referrer" content="no-referrer"><title>Конгресс · Рассадка</title><link rel="stylesheet" href="./style.css?v=hall2"><link rel="stylesheet" href="./pin.css?v=2"></head><body>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#153d39"><meta name="referrer" content="no-referrer"><title>Конгресс · Рассадка</title><link rel="stylesheet" href="./style.css?v=guests3"><link rel="stylesheet" href="./pin.css?v=2"></head><body>
 <header><div class="brand"><b class="brandmark" aria-hidden="true">Л</b><div>Университет Лесгафта<small>Конгресс · Схема зала</small></div></div><div class="account"><span id="role"></span><button hidden id="logout">Выйти</button></div></header>
 <main id="gate"><div class="gatehead"><div class="head"><p class="kicker">Конгресс и форум РКАСУ · Санкт-Петербург</p><h1>Рассадка в зале</h1></div></div>
 <section class="pin" id="pinpanel" aria-labelledby="prompt">
@@ -27,16 +27,24 @@
       <noscript>Для ввода кода включите JavaScript.</noscript>
     </section>
 </main>
-<main id="app" hidden><div class="topline"><div><h1>Рассадка в зале</h1><div id="sync" role="status"></div></div><div><button id="refresh">Обновить</button> <button id="undo" hidden>Отменить пересадку</button></div></div>
+<main id="app" hidden><div class="topline"><div><h1>Рассадка в зале</h1><div id="sync" role="status"></div></div><div><button id="addguest" class="primary" hidden>Добавить гостя</button> <button id="refresh">Обновить</button> <button id="undo" hidden>Отменить пересадку</button></div></div>
 <nav><button id="halltab" aria-pressed="true">Схема зала</button><button id="changetab" aria-pressed="false">Все пересадки</button></nav>
 <div class="tools"><label class="sr" for="search">Поиск гостя</label><input id="search" type="search" placeholder="Найти по фамилии или имени" autocomplete="off"></div><div id="hits" hidden></div>
 <section id="hall"><div class="maptools">
   <div class="sections" aria-label="Участок схемы"><button type="button" data-sector="left">Места 30–16</button><button type="button" data-sector="aisle">Проход</button><button type="button" data-sector="right">Места 15–1</button></div>
   <label>Ряд <select id="rowselect"></select></label>
-  <label>Масштаб <select id="zoom"><option value="fit">По ширине</option><option value=".85">85%</option><option value="1" selected>100%</option><option value="1.25">125%</option></select></label>
+  <label>Масштаб <select id="zoom"><option value="fit" selected>По ширине</option><option value=".85">85%</option><option value="1">100%</option><option value="1.25">125%</option></select></label>
 </div><div class="stage">Сцена</div>
 <div class="mapscroll" id="viewport" tabindex="0" role="region" aria-label="План зала с фамилиями. Прокрутка по вертикали и горизонтали"><table id="map" aria-label="Рассадка по рядам и местам"></table></div>
 <div class="legend"><span>Занято</span><span class="changedtext">Изменилось</span><span class="specialtext">Блок или служба</span><span class="emptytext">Без подписи</span></div></section>
 <section id="changes" hidden><label for="filter">Показать</label> <select id="filter"><option>Все изменения</option><option>Пересели</option><option>Уточнить</option><option>Только до</option><option>Только после</option></select><div id="changeitems"></div></section></main>
 <dialog id="dialog"><form method="dialog"><h2 id="dtitle"></h2><p id="dtext"></p><div class="buttons"><button value="cancel">Закрыть</button><button class="primary" value="ok" id="dokay">Продолжить</button></div></form></dialog>
-<script type="module" src="./app.mjs?v=hall2"></script></body></html>
+<dialog id="guestdialog" aria-labelledby="guesttitle"><form id="guestform">
+  <h2 id="guesttitle">Добавить гостя</h2>
+  <label for="guestname">ФИО гостя</label>
+  <input id="guestname" required maxlength="200" autocomplete="off" autofocus>
+  <label for="guestseat">Свободное место</label><select id="guestseat" required></select>
+  <p id="guesthint" aria-live="polite"></p>
+  <div class="buttons"><button id="guestcancel" type="button">Отмена</button><button class="primary" type="submit">Добавить</button></div>
+</form></dialog>
+<script type="module" src="./app.mjs?v=guests3"></script></body></html>
