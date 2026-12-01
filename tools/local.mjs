@@ -9,9 +9,9 @@ const types={mjs:'text/javascript',html:'text/html',css:'text/css',json:'applica
 http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://127.0.0.1');
-  if(url.pathname==='/state'){
+  if(url.pathname==='/state'||url.pathname==='/login'){
    const chunks=[];for await(const chunk of req)chunks.push(chunk);
-   const r=await api.fetch(new Request(url,{method:req.method,headers:req.headers,...(req.method==='PUT'?{body:Buffer.concat(chunks)}:{})}),{DB,LOCAL:true});
+   const r=await api.fetch(new Request(url,{method:req.method,headers:req.headers,...(['PUT','POST'].includes(req.method)?{body:Buffer.concat(chunks)}:{})}),{DB,LOCAL:true,LOGIN_GRANTS:process.env.LOGIN_GRANTS});
    res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()));return;
   }
   const name=url.pathname==='/'?'index.html':url.pathname.slice(1);

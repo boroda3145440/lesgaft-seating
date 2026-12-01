@@ -5,8 +5,9 @@ import {aes,b64,derive,random,seal} from '../public/crypto.mjs';
 const [input,privateDir]=process.argv.slice(2);
 if(!input||!privateDir)throw Error('Required: normalized input and private directory');
 const d=JSON.parse(await fs.readFile(input,'utf8'));
-const passwords={view:randomBytes(15).toString('base64url'),edit:randomBytes(15).toString('base64url')};
-const raw=random(32),key=await aes(raw),salt=b64(random(16));
+const passwords={view:process.env.SEATING_VIEW_PIN,edit:process.env.SEATING_EDIT_PIN};
+if(!Object.values(passwords).every(p=>typeof p==='string'&&/^\d{4}$/.test(p))||passwords.view===passwords.edit)throw Error('Two distinct four-digit PINs are required');
+const raw=random(32),key=await aes(raw);
 const read=randomBytes(32).toString('base64url'),write=randomBytes(32).toString('base64url');
 const digest=t=>createHash('sha256').update(t).digest('hex');
 let catalog=[],indices=new Map();
@@ -24,10 +25,13 @@ function parse(records){
   return seats;
 }
 const before=parse(d.before),after=parse(d.after);
-const wrappers=await Promise.all(['view','edit'].map(async role=>seal(await derive(passwords[role],salt),
-  {role,raw:b64(raw),read,...(role==='edit'?{write}:{})})));
+const grants=await Promise.all(['view','edit'].map(async role=>{
+  const code=passwords[role],salt=b64(random(16));
+  const box=await seal(await derive(code,salt),{role,raw:b64(raw),read,...(role==='edit'?{write}:{})});
+  return {code,salt,box};
+}));
 const baseline=await seal(key,{catalog,before,after});
 await fs.mkdir(privateDir,{recursive:true});
-await fs.writeFile(path.join(privateDir,'site-passwords.json'),JSON.stringify(passwords),{flag:'wx'});
-await fs.writeFile('public/baseline.json',JSON.stringify({salt,wrappers,baseline}),{flag:'wx'});
+await fs.writeFile(path.join(privateDir,'pin-grants.json'),JSON.stringify(grants),{flag:'wx'});
+await fs.writeFile('public/baseline.json',JSON.stringify({baseline}),{flag:'wx'});
 await fs.writeFile('server/auth.mjs','export const readHash='+JSON.stringify(digest(read))+';\nexport const writeHash='+JSON.stringify(digest(write))+';\n',{flag:'wx'});

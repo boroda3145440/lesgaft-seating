@@ -2,5 +2,6 @@
 *.sqlite*
 *.xlsx
 site-passwords.json
+pin-grants.json
 data.json
 node_modules/

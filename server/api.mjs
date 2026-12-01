@@ -1,15 +1,41 @@
 import {readHash,writeHash} from './auth.mjs';
 const uiOrigin='https://boroda3145440.github.io';
 const hash=async t=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t))),b=>b.toString(16).padStart(2,'0')).join('');
+const attemptLimit=10, windowMs=10*60*1000;
+const localFailures=new Map();
+async function login(req,env,json){
+  if(req.method!=='POST')return json(405,{error:'method'});
+  if(!env.LOGIN_GRANTS)return json(503,{error:'unavailable'});
+  const body=await req.text();
+  if(!/^\d{4}$/.test(body))return json(400,{error:'code'});
+  const grants=JSON.parse(env.LOGIN_GRANTS);
+  const now=Date.now(),bucket=env.BUCKET;
+  const saved=bucket?await bucket.get('seating-login-failures'):null;
+  const old=saved?await saved.json():localFailures.get('window');
+  const active=old&&old.until>now?old:{count:0,until:now+windowMs};
+  if(active.count>=attemptLimit)return json(429,{error:'wait',until:active.until});
+  const grant=grants.find(g=>g.code===body);
+  if(grant)return json(200,{salt:grant.salt,box:grant.box});
+  const next={count:active.count+1,until:active.until};
+  if(bucket){
+    const updated=await bucket.put('seating-login-failures',JSON.stringify(next),{
+      onlyIf:saved?{etagMatches:saved.etag}:new Headers({'If-None-Match':'*'})
+    });
+    if(!updated)return json(429,{error:'wait'});
+  }else if(env.LOCAL)localFailures.set('window',next);
+  return json(401,{error:'code'});
+}
 export default {async fetch(req,env){
   const origin=req.headers.get('origin')||'',local=env.LOCAL===true;
   const allowed=origin===uiOrigin||(local&&/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin));
   const headers={'Cache-Control':'no-store','Content-Type':'application/json','Vary':'Origin','X-Content-Type-Options':'nosniff'};
-  if(allowed) Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, PUT, OPTIONS'});
+  if(allowed) Object.assign(headers,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, PUT, POST, OPTIONS'});
   const json=(status,data)=>new Response(JSON.stringify(data),{status,headers});
-  if(new URL(req.url).pathname!='/state')return json(404,{error:'route'});
+  const route=new URL(req.url).pathname;
+  if(route!='/state'&&route!='/login')return json(404,{error:'route'});
   if(origin&&!allowed)return json(403,{error:'origin'});
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
+  if(route==='/login')return login(req,env,json);
   if(!['GET','PUT'].includes(req.method))return json(405,{error:'method'});
   const token=(req.headers.get('Authorization')||'').replace(/^Bearer /,'');
   if(token.length!==43)return json(401,{error:'auth'});

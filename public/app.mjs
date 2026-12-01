@@ -44,24 +44,57 @@ async function refresh(manual=false){
  }catch{online=false;from=null;render();message(revision?'Связь потеряна. Показана последняя полученная версия.':'Хранилище недоступно. Показана рассадка из таблицы от 30.11.2026.',true)}
  finally{polling=false}
 }
-$('login').onsubmit=async e=>{
- e.preventDefault();const password=$('pwd').value,b=$('login').querySelector('button');b.disabled=true;$('err').textContent='Открываю схему…';
- try{const response=await fetch('./baseline.json',{cache:'no-cache'});if(!response.ok)throw Error('load');
-   const file=await response.json(),wrapping=await derive(password,file.salt);
-   let a;for(const box of file.wrappers){try{a=await unseal(wrapping,box);break}catch{}}
-   if(!a){$('err').textContent='Пароль не подошёл.';return}
-   key=await aes(bytes(a.raw));base=await unseal(key,file.baseline);access=a;current={...base.after};
-   $('pwd').value='';$('role').textContent=a.role==='edit'?'Редактор':'Просмотр';$('gate').hidden=true;$('app').hidden=false;$('logout').hidden=false;
+let entering=false;
+function paintDots(){
+ $('dots').querySelectorAll('.pin-dot').forEach((dot,i)=>dot.classList.toggle('on',i<$('pwd').value.length));
+}
+async function enterPin(value){
+ if(entering||$('gate').hidden)return;
+ const field=$('pwd'),panel=$('pinpanel'),prompt=$('prompt');
+ field.value=value.replace(/\D/g,'').slice(0,4);paintDots();$('dots').classList.remove('shake');
+ prompt.textContent='Введите код-пароль';
+ if(field.value.length!==4)return;
+ const pin=field.value;entering=true;field.readOnly=true;panel.classList.add('busy');prompt.textContent='Проверяю код…';
+ try{
+   const response=await fetch(api.replace(/\/state$/,'/login'),{method:'POST',body:pin,credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(15000)});
+   if(response.status===401){prompt.textContent='Код не подошёл';return}
+   if(response.status===429){prompt.textContent='Слишком много попыток. Попробуй позже.';return}
+   if(!response.ok)throw Error('login');
+   const {box,salt}=await response.json(),a=await unseal(await derive(pin,salt),box);
+   const source=await fetch('./baseline.json',{cache:'no-cache'});
+   if(!source.ok)throw Error('source');
+   const file=await source.json();key=await aes(bytes(a.raw));base=await unseal(key,file.baseline);
+   access=a;current={...base.after};$('role').textContent=a.role==='edit'?'Редактор':'Просмотр';
+   $('gate').hidden=true;$('app').hidden=false;$('logout').hidden=false;
    message('Подключаю общую рассадку…');render();await refresh(true);
- }catch{$('err').textContent='Не удалось открыть схему. Обнови страницу и попробуй снова.'}finally{b.disabled=false}
-};
+ }catch{prompt.textContent='Не удалось загрузить зал. Проверь соединение и введи код ещё раз.'}
+ finally{field.value='';paintDots();entering=false;field.readOnly=false;panel.classList.remove('busy');if(!$('gate').hidden)$('dots').classList.add('shake')}
+}
+$('pwd').oninput=e=>enterPin(e.target.value);
+for(const b of $('pinpanel').querySelectorAll('[data-digit]'))b.onclick=()=>enterPin($('pwd').value+b.dataset.digit);
+$('erase').onclick=()=>enterPin($('pwd').value.slice(0,-1));
+document.addEventListener('keydown',e=>{
+ if($('gate').hidden||e.target===$('pwd')||e.ctrlKey||e.altKey||e.metaKey||e.repeat)return;
+ if(/^\d$/.test(e.key)||e.key==='Backspace'){e.preventDefault();enterPin(e.key==='Backspace'?$('pwd').value.slice(0,-1):$('pwd').value+e.key)}
+});
+document.addEventListener('paste',e=>{
+ if($('gate').hidden||e.target===$('pwd'))return;
+ const text=e.clipboardData.getData('text').trim();
+ if(/^\d{4}$/.test(text)){e.preventDefault();enterPin(text)}
+});
 $('logout').onclick=()=>location.reload();
 function seatClass(k){
  const id=current[k];if(id!=null&&base.catalog[id].block)return 'special';
  if(id!==base.before[k])return 'changed';return id==null?'empty':'';
 }
 function available(k){return k in base.before||k in base.after||k in current||((+k.split('-')[0]<=22||+k.split('-')[1]>=16)&&+k.split('-')[0]>0&&+k.split('-')[1]>0)}
-function pickRow(r){row=r;$('rowselect').value=String(r);renderHall();$('detail').scrollIntoView({block:'nearest'})}
+function pickRow(r){
+ row=r;
+ $('rowselect').value=String(r);
+ markRow();
+ const view=$('viewport'),line=$('map').querySelector('[data-row="'+r+'"]');
+ if(line)view.scrollTop+=line.getBoundingClientRect().top-view.getBoundingClientRect().top-$('map').tHead.getBoundingClientRect().height-2;
+}
 function drag(b,k){
  if(access.role!=='edit'||!online||busy||!available(k))return;
  const p=base.catalog[current[k]];
@@ -76,22 +109,81 @@ async function choose(k){if(busy)return;if(from){const src=from;from=null;if(k!=
  const editable=online&&access.role==='edit'&&p&&!p.block;
  if(await ask(name(id),detail,editable?'Пересадить':null)){from=k;message('Выбери новое место для '+name(id)+'. Повторное нажатие на прежнее место отменит выбор.');renderHall()}
 }
+// Merged reservations in the final spreadsheet, in hall coordinates.
+const blocks=[[13,30,13,26],[13,2,16,1],[14,30,14,27],[14,26,14,17],[14,7,15,4],[14,3,16,3],[15,28,15,25],[15,24,15,21],[15,20,15,16],[15,14,15,11],[15,10,15,8],[16,28,16,20],[16,15,16,14],[16,12,16,10],[16,9,16,8],[16,7,16,4],[17,15,17,1],[18,15,18,6],[18,5,18,1],[19,18,19,16],[19,15,19,1],[20,4,22,1],[21,5,22,5]];
+const mapRows=[1,2,3,4,5,6,7,8,9,0,...Array.from({length:16},(_,i)=>i+10)];
+const columns=[0,...Array.from({length:15},(_,i)=>30-i),'aisle',...Array.from({length:15},(_,i)=>15-i)];
+const anchors=new Map();
+let positioned=false;
+function markRow(){
+ for(const line of $('map').tBodies[0].rows)line.classList.toggle('active',Number(line.dataset.row)===row);
+}
+function sector(where){
+ const view=$('viewport');
+ if(where==='aisle'){
+  const strip=$('map').querySelector('thead .aisle');
+  view.scrollLeft+=strip.getBoundingClientRect().left-view.getBoundingClientRect().left-(view.clientWidth-strip.getBoundingClientRect().width)/2;
+ }else view.scrollLeft=where==='left'?0:view.scrollWidth;
+}
+function scaleMap(){
+ const view=$('viewport'),map=$('map');
+ map.style.zoom=$('zoom').value==='fit'?String((view.clientWidth-2)/map.offsetWidth):$('zoom').value;
+}
+document.querySelectorAll('[data-sector]').forEach(b=>b.onclick=()=>sector(b.dataset.sector));
+$('zoom').onchange=()=>{scaleMap();sector('aisle')};
+new ResizeObserver(()=>{if($('zoom').value==='fit'&&$('viewport').clientWidth)scaleMap()}).observe($('viewport'));
 function renderHall(){
- const grid=$('map');grid.replaceChildren();
- for(let r=1;r<=25;r++){const line=el('div',null,'maprow'+(r===row?' active':''));const rb=button(''+r,()=>pickRow(r),'rlabel');rb.title='Ряд '+r;line.append(rb);
- for(let n=30;n>=1;n--){if(n===15)line.append(el('span'));const k=r+'-'+n;
-  if(!available(k)){line.append(el('span'));continue}
-  const b=button(''+n,()=>choose(k),'seat '+seatClass(k)+(k===selected||k===from?' chosen':''));b.title=loc(k)+' · '+name(current[k]);b.setAttribute('aria-label',b.title);drag(b,k);line.append(b);
- }grid.append(line)}
- $('rowselect').value=String(row);$('rowtitle').textContent=row?'Ряд '+row:'Ряд не указан';
- const cards=$('cards');cards.replaceChildren();
- const nums=[0,...Array.from({length:30},(_,i)=>30-i)];
- for(const n of nums){const k=row+'-'+n;if(!available(k))continue;
-  const b=button('',()=>choose(k),'card '+seatClass(k)+(selected===k||from===k?' chosen':''));small(b,n?'Место '+n:'Без номера');b.append(document.createTextNode(name(current[k])));drag(b,k);cards.append(b)}
+ const map=$('map'),view=$('viewport'),top=view.scrollTop,left=view.scrollLeft;
+ const covered=new Map();anchors.clear();
+ for(const rect of blocks){
+  const [r,n,endR,endN]=rect,anchor=r+'-'+n,ids=[];
+  for(let i=r;i<=endR;i++)for(let j=n;j>=endN;j--)ids.push(i+'-'+j);
+  if(base.catalog[current[anchor]]?.block&&ids.every(k=>current[k]===current[anchor])){
+   for(const k of ids){covered.set(k,rect);anchors.set(k,anchor)}
+  }
+ }
+ const cols=el('colgroup');cols.append(el('col',null,'rowcol'));
+ for(const n of columns)cols.append(el('col',null,n==='aisle'?'aislecol':'seatcol'));
+ const head=el('thead'),hr=el('tr');head.append(hr);
+ for(const n of ['row',...columns]){
+  const h=el('th',n==='row'?'Ряд':n==='aisle'?'Проход':n===0?'Без №':String(n),n==='row'?'rowaxis':n==='aisle'?'aisle':'');h.scope='col';hr.append(h);
+ }
+ const body=el('tbody');
+ for(const r of mapRows){
+  const line=el('tr',null,r?'maprow':'maprow cross');line.dataset.row=r;
+  const label=el('th',null,'rowaxis');label.scope='row';label.append(button(r?String(r):'Проход',()=>pickRow(r),'rlabel'));line.append(label);
+  for(const n of columns){
+   if(n==='aisle'){line.append(el('td',null,'aisle'));continue}
+   const k=r+'-'+n,rect=covered.get(k);
+   if(rect&&anchors.get(k)!==k)continue;
+   const td=el('td');line.append(td);
+   if(!available(k)){td.className=r?'void':'walkway';continue}
+   if(rect){td.rowSpan=rect[2]-r+1;td.colSpan=n-rect[3]+1}
+   const id=current[k],p=base.catalog[id];
+   td.className='place '+seatClass(k);
+   const b=button('',()=>choose(k),'seat '+seatClass(k));b.id='seat-'+k;
+   if(k===(anchors.get(selected)||selected)||k===(anchors.get(from)||from))b.classList.add('chosen');
+   b.title=loc(k)+' · '+name(id);b.setAttribute('aria-label',b.title);
+   if(p&&!p.block){
+    const split=p.name.indexOf(' ');
+    b.append(el('strong',split<0?p.name:p.name.slice(0,split)));
+    if(split>=0)b.append(document.createTextNode(' '+p.name.slice(split+1)));
+   }else b.textContent=p?p.name:'Без подписи';
+   drag(b,k);td.append(b);
+  }
+  body.append(line);
+ }
+ map.replaceChildren(cols,head,body);markRow();$('rowselect').value=String(row);scaleMap();
+ view.scrollTop=top;view.scrollLeft=left;
+ if(!positioned){sector('aisle');positioned=true}
 }
 for(const r of [...Array.from({length:25},(_,i)=>i+1),0])$('rowselect').add(new Option(r?'Ряд '+r:'Ряд не указан',String(r)));
 $('rowselect').onchange=e=>pickRow(Number(e.target.value));
-function selectSeat(k){changes=false;selected=k;row=Number(k.split('-')[0]);$('search').value='';render();$('detail').scrollIntoView({block:'start'});}
+function selectSeat(k){
+ changes=false;selected=k;row=Number(k.split('-')[0]);$('search').value='';render();
+ const seat=$('seat-'+(anchors.get(k)||k));
+ if(seat){seat.scrollIntoView({block:'center',inline:'center'});seat.focus({preventScroll:true})}
+}
 function renderSearch(){
  const q=norm($('search').value),hits=$('hits');hits.replaceChildren();hits.hidden=!q||changes;if(hits.hidden)return;
  const matches=base.catalog.flatMap((p,id)=>norm(p.name).includes(q)?[id]:[]);const now=addresses(current),was=addresses(base.before);
