@@ -1,0 +1,6 @@
+.env*
+*.sqlite*
+*.xlsx
+site-passwords.json
+data.json
+node_modules/
