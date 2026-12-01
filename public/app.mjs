@@ -35,8 +35,9 @@ async function refresh(manual=false){
  try{
   const next=await request('GET');
   if(!Number.isInteger(next.revision))throw Error('format');
+  if(next.revision<revision||busy)return;
   const update=next.revision!==revision;
-  if(update){const record=next.box?await unseal(key,next.box):{delta:{},history:[]};delta=record.delta;history=record.history;revision=next.revision;from=null;}
+  if(update){const record=next.box?await unseal(key,next.box):{delta:{},history:[]};if(next.revision<revision||busy)return;delta=record.delta;history=record.history;revision=next.revision;from=null;}
   const reconnect=!online;online=true;
   if(update||reconnect||manual)updateView();
   message('Общая рассадка · версия '+(revision+1)+(from?' · выбери новое место':''));
