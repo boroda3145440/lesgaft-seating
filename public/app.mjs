@@ -1,5 +1,5 @@
 import {aes,bytes,derive,seal,unseal} from './crypto.mjs?v=3';
-import {openBanquet,selectBanquetView} from './banquet.mjs?v=portal1';
+import {openBanquet,selectBanquetView} from './banquet.mjs?v=portal2';
 import {pagesAccess} from './pages-access.mjs';
 const $=id=>document.getElementById(id);
 const api=['localhost','127.0.0.1'].includes(location.hostname)?'/state':'https://lesgaft-seating-sync.successfulvine16.chatgpt.site/state';
@@ -7,7 +7,7 @@ let base,key,access,current,delta={},history=[],revision=0,online=false,busy=fal
 let row=1,selected=null,from=null,changes=false;
 let banquet=false;
 let section='concert';
-let sharedViewPin='',transferUnlocked=false,transferGateReady=false,triedTransferPin=false;
+let transferGateReady=false,transferKeyPromise;
 const guestFormat='seating-guests-v2';
 let catalog=[],addedNames=[],guestRevision=0;
 let protocolOrder=new Map();
@@ -129,9 +129,7 @@ async function enterPin(value){
     sessionPin=pin;usingPublication=true;
    }else{loadGuests([])}
    access=a;$('zoom').value=matchMedia('(max-width:720px)').matches?'1':'.85';$('role').textContent=a.role==='edit'?'Редактор':'Просмотр';
-   if(a.role==='view'){sharedViewPin=pin;tryTransferSession()}
-   syncShell();updateView();
-   if(banquet)void openBanquet(key);
+   updateView();route();
    if(usingPublication){message('Опубликованная рассадка · подключаю общие правки…');void connectLive(pin)}
    else{message('Подключаю общую рассадку…');await refresh(true)}
  }catch{access=null;syncShell();prompt.textContent=failure}
@@ -294,10 +292,10 @@ const transferFrame=$('transfer-frame');
 let transferTimer,transferReady=false;
 function syncShell(){
  const transfers=section==='transfers';
- $('gate').hidden=transfers||Boolean(access);$('app').hidden=transfers||!access;
- $('transfer-panel').hidden=!transfers;$('logout').hidden=!access&&!transferUnlocked;
- $('role').hidden=transfers||!access;
- $('gate-title').textContent=banquet?'Рассадка на банкете':'Рассадка на концерте';
+ document.querySelector('.portal-nav').hidden=!access;
+ $('gate').hidden=Boolean(access);$('app').hidden=transfers||!access;
+ $('transfer-panel').hidden=!transfers||!access;$('logout').hidden=!access;
+ $('role').hidden=!access;
  for(const [id,value] of [['concerttab','concert'],['banquettab','banquet'],['transfertab','transfers']]){
   const a=$(id);if(value===section)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
  }
@@ -306,14 +304,30 @@ function expectedTransferFrame(){
  try{return transferFrame.contentWindow.location.pathname.replace(/index\.html$/,'')===new URL('../lesgaft-congress/',location.href).pathname}
  catch{return false}
 }
-function tryTransferSession(){
- if(section!=='transfers'||!expectedTransferFrame()||!transferGateReady||triedTransferPin||!sharedViewPin)return;
- triedTransferPin=true;transferFrame.contentWindow.postMessage({type:'congress-transfer-session',pin:sharedViewPin},location.origin);
+async function readTransferKey(){
+ const response=await timedFetch('./transfer-access.json',{cache:'reload'},20000);
+ if(!response.ok)throw Error('transfer-access');
+ const raw=await unseal(key,await response.json(),'transfer-access-v1');
+ return crypto.subtle.importKey('raw',bytes(raw),'AES-GCM',false,['decrypt']);
+}
+function transferError(){
+ clearTimeout(transferTimer);
+ $('transfer-status').textContent='Не удалось загрузить трансферы.';
+ $('transfer-retry').hidden=false;
+}
+async function tryTransferSession(){
+ if(!access||section!=='transfers'||!transferGateReady||!expectedTransferFrame())return;
+ try{
+  transferKeyPromise??=readTransferKey();
+  const transferKey=await transferKeyPromise;
+  if(transferGateReady&&expectedTransferFrame()){
+   transferGateReady=false;
+   transferFrame.contentWindow.postMessage({type:'congress-transfer-key',key:transferKey},location.origin);
+  }
+ }catch{transferKeyPromise=null;transferError()}
 }
 function openTransfers(view){
  const url=new URL('../lesgaft-congress/',location.href);
- const direct=new URL(url);direct.searchParams.set('standalone','1');direct.hash=view;
- $('transfer-direct').href=direct.href;
  if(transferFrame.getAttribute('src')){
   tryTransferSession();
   if(transferReady&&view)transferFrame.contentWindow.postMessage({type:'congress-transfer-view',view},location.origin);
@@ -321,7 +335,7 @@ function openTransfers(view){
  }
  url.searchParams.set('embedded','1');url.hash=view;transferFrame.src=url.href;
  $('transfer-status').textContent='Загружаем трансферы…';
- transferTimer=setTimeout(()=>{$('transfer-status').textContent='Если раздел не загрузился, откройте трансферы отдельно.'},10000);
+ transferTimer=setTimeout(transferError,30000);
 }
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==transferFrame.contentWindow||!expectedTransferFrame())return;
@@ -332,12 +346,10 @@ window.addEventListener('message',e=>{
   if(section==='transfers'&&location.hash!==hash)window.history.replaceState(null,'',hash);
   return;
  }
- if(e.data?.type==='congress-transfer-open'&&/^\d{4}$/.test(e.data.pin)){
-  transferUnlocked=true;transferGateReady=false;sharedViewPin=e.data.pin;syncShell();return;
- }
+ if(e.data?.type==='congress-transfer-error'){transferError();return}
  if(e.data?.type!=='congress-transfer-size')return;
  const h=e.data.height;if(!Number.isFinite(h)||h<=0)return;
- transferReady=true;clearTimeout(transferTimer);$('transfer-status').textContent='';
+ transferReady=true;$('transfer-retry').hidden=true;clearTimeout(transferTimer);$('transfer-status').textContent='';
  transferFrame.style.height=Math.max(300,Math.min(h,150000))+'px';
 });
 function route(){
@@ -352,10 +364,13 @@ function route(){
  }
  syncShell();
  document.title=({concert:'Концерт',banquet:'Банкет',transfers:'Трансферы'})[section]+' · Университет Лесгафта';
- if(section==='transfers'){openTransfers(['program','vip'].includes(view)?view:'trips');return}
+ if(section==='transfers'){if(access)openTransfers(['program','vip'].includes(view)?view:'trips');return}
  if(access){render();if(banquet)void openBanquet(key)}
- else if(sharedViewPin&&!entering){const pin=sharedViewPin;sharedViewPin='';void enterPin(pin)}
 }
+$('transfer-retry').onclick=()=>{
+ clearTimeout(transferTimer);transferReady=false;transferGateReady=false;
+ $('transfer-retry').hidden=true;transferFrame.removeAttribute('src');route();
+};
 window.addEventListener('hashchange',route);
 route();
 $('search').oninput=()=>{if(changes)renderChanges();renderSearch()};$('refresh').onclick=()=>refresh(true);

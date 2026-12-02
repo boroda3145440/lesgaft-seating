@@ -2,7 +2,7 @@ import {unseal} from './crypto.mjs?v=3';
 
 const $=id=>document.getElementById(id);
 const normalize=text=>text.toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
-const tableName=n=>n?'Стол '+n:'Без номера стола';
+const tableName=n=>n?'Стол '+n:'Резерв';
 const positions=[
  [1,26,24],[2,41,31],[3,9,16],[4,10,31],[5,56,10],[6,57,26],
  [7,10,46],[8,27,42],[9,41,47],[10,58,40],[11,71,26],[12,71,14],
@@ -67,6 +67,7 @@ function roster(title,rows,showTable=false){
 }
 function searchMatches(){
  if(!query)return guests;
+ if(query==='резерв')return guests.filter(g=>g.table===0);
  const table=query.match(/^(?:стол\s*№?\s*)?(\d+)$/);
  if(table)return guests.filter(g=>g.table===Number(table[1]));
  const tokens=query.split(/\s+/);
@@ -98,7 +99,7 @@ function render(){
   const layout=elem('div','b-layout'),left=elem('div','b-plan'),rail=elem('aside','b-panel');
   left.append(drawMap(matches));
   const pending=guests.filter(g=>!g.table).length;
-  left.append(action('Без номера стола ('+pending+')',()=>choose(0,true),'b-unassigned'));
+  left.append(action('Резерв ('+pending+')',()=>choose(0,true),'b-unassigned'));
   rail.id='b-roster';rail.append(query?roster('Результаты поиска',[...matches].sort((a,b)=>a.priority-b.priority),true):roster(tableName(selected),guests.filter(g=>g.table===selected)));
   layout.append(left,rail);out.append(layout);
  }else{
