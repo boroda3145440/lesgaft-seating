@@ -55,7 +55,7 @@ async function request(method,data){
 }
 function updateView(){current={...base.after,...delta};for(const k of Object.keys(current))if(current[k]==null)delete current[k];render()}
 async function refresh(manual=false){
- if(usingPublication){if(manual||(banquet&&access?.role==='edit'))await connectLive(sessionPin);return}
+ if(usingPublication){if(manual||access?.role==='edit')await connectLive(sessionPin);return}
  if(!access||busy||polling)return;polling=true;
  try{
   const next=await request('GET');
@@ -152,9 +152,17 @@ document.addEventListener('paste',e=>{
 $('logout').onclick=()=>location.reload();
 function seatClass(k){
  const id=current[k];if(id!=null&&catalog[id].block)return 'special';
+ if(id==null&&numberedSeat(k))return base.before[k]!=null?'changed empty':'empty';
  if(id!==base.before[k])return 'changed';return id==null?'empty':'';
 }
-function available(k){return k in base.before||k in base.after||k in current||((+k.split('-')[0]<=22||+k.split('-')[1]>=16)&&+k.split('-')[0]>0&&+k.split('-')[1]>0)}
+function numberedSeat(k){
+ const [r,n]=k.split('-').map(Number);
+ if(r<1||r>25||n<1||n>30)return false;
+ if(r<=22)return true;
+ // The two blank merged strips beside rows 23–24 are outside the seating grid.
+ return r===25?n>=16:n>16&&n<30;
+}
+function available(k){return current[k]!=null||numberedSeat(k)||k in base.before||k in base.after}
 function pickRow(r){
  row=r;
  $('rowselect').value=String(r);
@@ -171,11 +179,11 @@ function drag(b,k){
 }
 async function choose(k){if(busy)return;if(from){const src=from;from=null;if(k!==src)await move(src,k);else renderHall();return}
  selected=k;const r=Number(k.split('-')[0]);row=r;renderHall();const id=current[k],p=catalog[id];
- if(id==null&&r>0&&online&&access.role==='edit'){openGuestForm(k);return}
+ if(id==null&&numberedSeat(k)&&online&&access.role==='edit'){openGuestForm(k);return}
  const was=id==null?[]:addresses(base.before)[id];
  const detail=loc(k)+(was.length?'\nДо пересадки: '+was.map(loc).join('; '):'');
  const editable=online&&access.role==='edit'&&p&&!p.block;
- if(await ask(name(id),detail,editable?'Пересадить':null)){from=k;message('Выбери новое место для '+name(id)+'. Повторное нажатие на прежнее место отменит выбор.');renderHall()}
+ if(await ask(id==null&&numberedSeat(k)?'Свободное место':name(id),detail,editable?'Пересадить':null)){from=k;message('Выбери новое место для '+name(id)+'. Повторное нажатие на прежнее место отменит выбор.');renderHall()}
 }
 // Merged reservations in the final spreadsheet, in hall coordinates.
 const blocks=[[13,30,13,26],[13,2,16,1],[14,30,14,27],[14,26,14,17],[14,7,15,4],[14,3,16,3],[15,28,15,25],[15,24,15,21],[15,20,15,16],[15,14,15,11],[15,10,15,8],[16,28,16,20],[16,15,16,14],[16,12,16,10],[16,9,16,8],[16,7,16,4],[17,15,17,1],[18,15,18,6],[18,5,18,1],[19,18,19,16],[19,15,19,1],[20,4,22,1],[21,5,22,5]];
@@ -233,17 +241,19 @@ function renderHall(){
    td.className='place '+seatClass(k);
    const b=button('',()=>choose(k),'seat '+seatClass(k));b.id='seat-'+k;
    if(k===(anchors.get(selected)||selected)||k===(anchors.get(from)||from))b.classList.add('chosen');
-   b.title=loc(k)+' · '+name(id);b.setAttribute('aria-label',b.title);
+   const free=id==null&&numberedSeat(k);
+   b.title=loc(k)+' · '+(free?'Свободное место':name(id));b.setAttribute('aria-label',b.title);
    if(p&&!p.block){
     const split=p.name.indexOf(' ');
     b.append(el('strong',split<0?p.name:p.name.slice(0,split)));
     if(split>=0)b.append(document.createTextNode(' '+p.name.slice(split+1)));
-   }else b.textContent=p?p.name:'Без подписи';
+   }else b.textContent=p?p.name:free?'Свободно':'Без подписи';
    drag(b,k);td.append(b);
   }
   body.append(line);
  }
  map.replaceChildren(cols,head,body);markRow();$('rowselect').value=String(row);scaleMap();
+ renderVacancies();
  view.scrollTop=top;view.scrollLeft=left;
  if(!positioned){sector('aisle');positioned=true}
 }
@@ -402,9 +412,27 @@ function vacantSeats(){
  for(const r of mapRows.filter(Boolean))for(const n of columns){
   if(n==='aisle')continue;
   const k=r+'-'+n;
-  if(available(k)&&current[k]==null)seats.push(k);
+  if(numberedSeat(k)&&current[k]==null)seats.push(k);
  }
  return seats;
+}
+function renderVacancies(){
+ const seats=vacantSeats(),groups=new Map(),list=$('free-list');
+ $('free-count').textContent='Свободные места ('+seats.length+')';
+ for(const k of seats){
+  const [r,n]=k.split('-');
+  if(!groups.has(r)){
+   const group=el('div',null,'vacancy-row');group.append(el('strong','Ряд '+r));groups.set(r,group);
+  }
+  const place=button(n,()=>{
+   if(from){void choose(k);return}
+   selectSeat(k);
+   if(online&&access.role==='edit')openGuestForm(k);
+  });
+  place.dataset.seat=k;place.setAttribute('aria-label',loc(k)+' · свободно');groups.get(r).append(place);
+ }
+ list.replaceChildren(...groups.values());
+ if(!seats.length)list.textContent='Все места заняты.';
 }
 function openGuestForm(preferred){
  if(busy||!online||access.role!=='edit')return;

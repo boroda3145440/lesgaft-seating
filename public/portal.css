@@ -112,3 +112,11 @@ button,select,input{border-radius:5px}
   .masthead,.portal-nav,#transfer-retry,.portal-return{display:none}
   #app,#transfer-panel{padding:0}
 }
+#map .place.empty,.legend .emptytext{background:#e2f4ea;color:#174e38}
+#map .seat.empty{background:#e2f4ea;color:#174e38;border:1px dashed #438465;font-weight:650}
+#map .seat.empty.chosen{outline:2px solid #ed7817;outline-offset:-2px}
+#free-seats{margin:8px 0 12px;border:1px solid var(--line);border-radius:6px;background:white}
+#free-count{cursor:pointer;padding:9px 14px;font-weight:650;color:var(--ink)}
+#free-list:not(:empty){padding:0 12px 10px}
+.vacancy-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 0}
+.vacancy-row strong{min-width:64px}.vacancy-row button{min-width:38px;min-height:36px;color:#174e38;background:#e2f4ea;border:1px solid #77a88c}

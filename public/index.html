@@ -42,9 +42,9 @@
   <div class="sections" aria-label="Участок схемы"><button type="button" data-sector="left">Места 30–16</button><button type="button" data-sector="aisle">Проход</button><button type="button" data-sector="right">Места 15–1</button></div>
   <label>Ряд <select id="rowselect"></select></label>
   <label>Масштаб <select id="zoom"><option value="fit" selected>По ширине</option><option value=".85">85%</option><option value="1">100%</option><option value="1.25">125%</option></select></label>
-</div><div class="stage">Сцена</div>
+</div><details id="free-seats"><summary id="free-count">Свободные места</summary><div id="free-list"></div></details><div class="stage">Сцена</div>
 <div class="mapscroll" id="viewport" tabindex="0" role="region" aria-label="План зала с фамилиями. Прокрутка по вертикали и горизонтали"><table id="map" aria-label="Рассадка по рядам и местам"></table></div>
-<div class="legend"><span>Занято</span><span class="changedtext">Изменилось</span><span class="specialtext">Блок или служба</span><span class="emptytext">Без подписи</span></div></section>
+<div class="legend"><span>Занято</span><span class="changedtext">Изменилось</span><span class="specialtext">Блок или служба</span><span class="emptytext">Свободно</span></div></section>
 <section id="changes" hidden><label for="filter">Показать</label> <select id="filter"><option>Все изменения</option><option>Пересели</option><option>Уточнить</option><option>Только до</option><option>Только после</option></select><div id="changeitems"></div></section></main>
 <dialog id="dialog"><form method="dialog"><h2 id="dtitle"></h2><p id="dtext"></p><div class="buttons"><button value="cancel">Закрыть</button><button class="primary" value="ok" id="dokay">Продолжить</button></div></form></dialog>
 <dialog id="guestdialog" aria-labelledby="guesttitle"><form id="guestform">
@@ -68,4 +68,4 @@
   <p id="b-edit-error" role="status"></p>
   <div class="buttons"><button type="button" id="b-cancel">Отмена</button><button type="submit" class="primary" id="b-submit">Сохранить</button></div>
 </form></dialog>
-<link rel="stylesheet" href="./banquet.css?v=reserve4"><link rel="stylesheet" href="./portal.css?v=2"><script type="module" src="./app.mjs?v=reserve4"></script></body></html>
+<link rel="stylesheet" href="./banquet.css?v=reserve4"><link rel="stylesheet" href="./portal.css?v=hall5"><script type="module" src="./app.mjs?v=hall5"></script></body></html>
