@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#153d39"><meta name="referrer" content="no-referrer"><title>Конгресс · Рассадка</title><link rel="stylesheet" href="./style.css?v=guests3"><link rel="stylesheet" href="./pin.css?v=2"></head><body>
-<header><div class="brand"><b class="brandmark" aria-hidden="true">Л</b><div>Университет Лесгафта<small>Конгресс · Схема зала</small></div></div><div class="account"><span id="role"></span><button hidden id="logout">Выйти</button></div></header>
-<main id="gate"><div class="gatehead"><div class="head"><p class="kicker">Конгресс и форум РКАСУ · Санкт-Петербург</p><h1>Рассадка в зале</h1></div></div>
+<header><div class="brand"><b class="brandmark" aria-hidden="true">Л</b><div>Университет Лесгафта<small>Концерт и банкет</small></div></div><div class="account"><span id="role"></span><button hidden id="logout">Выйти</button></div></header>
+<main id="gate"><div class="gatehead"><div class="head"><p class="kicker">Конгресс и форум РКАСУ · Санкт-Петербург</p><h1>Рассадка гостей</h1></div></div>
 <section class="pin" id="pinpanel" aria-labelledby="prompt">
       <h2 class="pin-title" id="prompt" aria-live="polite">Введите код-пароль</h2>
       <div class="pin-dots" id="dots">
@@ -27,10 +27,11 @@
       <noscript>Для ввода кода включите JavaScript.</noscript>
     </section>
 </main>
-<main id="app" hidden><div class="topline"><div><h1>Рассадка в зале</h1><div id="sync" role="status"></div></div><div><button id="addguest" class="primary" hidden>Добавить гостя</button> <button id="refresh">Обновить</button> <button id="undo" hidden>Отменить пересадку</button></div></div>
-<nav><button id="halltab" aria-pressed="true">Схема зала</button><button id="changetab" aria-pressed="false">Все пересадки</button><button id="banquettab" aria-pressed="false">Банкет</button></nav>
+<main id="app" hidden><nav class="event-nav" aria-label="Мероприятие"><button id="concerttab" aria-pressed="true">Концерт</button><button id="banquettab" aria-pressed="false">Банкет</button></nav>
+<div class="topline"><div><h1>Рассадка на концерте</h1><div id="sync" role="status"></div></div><div><button id="addguest" class="primary" hidden>Добавить гостя</button> <button id="refresh">Обновить</button> <button id="undo" hidden>Отменить пересадку</button></div></div>
+<nav id="concert-views" class="view-nav" aria-label="Концерт"><button id="halltab" aria-pressed="true">Схема зала</button><button id="changetab" aria-pressed="false">Пересадки</button></nav>
 <section id="banquet" hidden aria-label="Рассадка на банкете">
-  <div class="b-controls"><div class="b-switch" aria-label="Вид рассадки"><button id="b-map-mode" aria-pressed="true">Схема столов</button><button id="b-list-mode" aria-pressed="false">Список по столам</button></div>
+  <div class="b-controls"><nav class="view-nav" aria-label="Банкет"><button id="b-map-mode" aria-pressed="true">Схема столов</button><button id="b-list-mode" aria-pressed="false">Список по столам</button><button id="b-changes-mode" aria-pressed="false">Пересадки</button></nav>
   <label class="sr" for="b-search">Поиск по ФИО, должности или организации</label><input id="b-search" type="search" placeholder="Фамилия, должность или организация" autocomplete="off"></div>
   <p id="b-status" role="status"></p><div id="b-content"></div>
 </section>
@@ -52,4 +53,4 @@
   <p id="guesthint" aria-live="polite"></p>
   <div class="buttons"><button id="guestcancel" type="button">Отмена</button><button class="primary" type="submit">Добавить</button></div>
 </form></dialog>
-<link rel="stylesheet" href="./banquet.css?v=2"><script type="module" src="./app.mjs?v=publication1"></script></body></html>
+<link rel="stylesheet" href="./banquet.css?v=events1"><script type="module" src="./app.mjs?v=events1"></script></body></html>

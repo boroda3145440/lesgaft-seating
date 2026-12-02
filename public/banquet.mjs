@@ -11,7 +11,8 @@ const positions=[
  [25,58,85],[26,71,78],[27,87,77],
 ];
 const numbers=[...positions.map(([n])=>n),0];
-let guests,loading=false,mode='map',selected=1,query='';
+let guests,loading=false,mode='map',selected=1,query='',sessionKey;
+let history,historyLoading=false,historyFailed=false;
 function elem(tag,cls,text){
  const node=document.createElement(tag);
  if(cls)node.className=cls;
@@ -49,16 +50,9 @@ function person(g,showTable){
  name.append(elem('strong','',g.name));
  if(showTable)name.append(action(tableName(g.table),()=>choose(g.table,true),'b-ref'));
  item.append(name);
- if(g.role&&g.role!=='Не указано')item.append(elem('div','b-role',g.role));
+ if(g.role)item.append(elem('div','b-role',g.role));
  if(g.org)item.append(elem('div','b-org',g.org));
  if(g.status)item.append(elem('div','b-status-line',g.status));
- if(!g.role&&!g.status)item.append(elem('div','b-org','Должность уточняется'));
- if(g.provisional)item.append(elem('small','b-origin','По сведениям организаторов, требуется подтверждение'));
- if(g.url){
-  const source=elem('a','b-source','Источник сведений');
-  source.href=g.url;source.target='_blank';source.rel='noopener noreferrer';item.append(source);
- }
- if(g.note)item.append(elem('p','b-note',g.note));
  return item;
 }
 function roster(title,rows,showTable=false){
@@ -82,14 +76,29 @@ function render(){
  const out=$('b-content'),matches=searchMatches();
  $('b-map-mode').setAttribute('aria-pressed',String(mode==='map'));
  $('b-list-mode').setAttribute('aria-pressed',String(mode==='list'));
+ $('b-changes-mode').setAttribute('aria-pressed',String(mode==='changes'));
  $('b-status').textContent=query?'Найдено записей: '+matches.length:'';
  out.replaceChildren();
- if(mode==='map'){
+ if(mode==='changes'){
+  $('b-status').textContent='';
+  if(!history){
+   if(historyFailed)out.append(action('Повторить загрузку изменений',loadHistory));
+   else out.textContent='Загружаются изменения…';
+   return;
+  }
+  const rows=history.filter(h=>query.split(/\s+/).every(t=>h.search.includes(t)));
+  if(!rows.length){out.append(elem('p','b-empty',query?'Совпадений нет.':'Изменений в рассадке нет.'));return}
+  const ul=elem('ul','b-people b-history');
+  for(const h of rows){
+   const li=elem('li','b-person');li.append(elem('strong','',h.name),elem('div','b-org',h.detail));ul.append(li);
+  }
+  out.append(ul);
+ }else if(mode==='map'){
   const layout=elem('div','b-layout'),left=elem('div','b-plan'),rail=elem('aside','b-panel');
   left.append(drawMap(matches));
   const pending=guests.filter(g=>!g.table).length;
   left.append(action('Без номера стола ('+pending+')',()=>choose(0,true),'b-unassigned'));
-  rail.id='b-roster';rail.append(query?roster('Результаты поиска',matches,true):roster(tableName(selected),guests.filter(g=>g.table===selected)));
+  rail.id='b-roster';rail.append(query?roster('Результаты поиска',[...matches].sort((a,b)=>a.priority-b.priority),true):roster(tableName(selected),guests.filter(g=>g.table===selected)));
   layout.append(left,rail);out.append(layout);
  }else{
   const grid=elem('div','b-groups');
@@ -104,8 +113,24 @@ function render(){
 $('b-search').addEventListener('input',e=>{query=normalize(e.target.value);render()});
 $('b-map-mode').onclick=()=>{mode='map';render()};
 $('b-list-mode').onclick=()=>{mode='list';render()};
+$('b-changes-mode').onclick=()=>{mode='changes';render();if(!history)loadHistory()};
+async function loadHistory(){
+ if(historyLoading||!sessionKey)return;
+ historyLoading=true;historyFailed=false;render();
+ try{
+  const response=await fetch('./banquet-history.json',{cache:'no-cache'});
+  if(!response.ok)throw Error('load');
+  const rows=await unseal(sessionKey,await response.json(),'banquet-history-v1');
+  history=rows.map(h=>{
+   const detail=h.to===null?'Исключение из рассадки · '+tableName(h.from):h.from===null?'Добавление в рассадку · '+tableName(h.to):tableName(h.from)+' → '+tableName(h.to);
+   return {...h,detail,search:normalize([h.name,h.role,h.org,detail].join(' '))};
+  });
+ }catch{historyFailed=true}
+ finally{historyLoading=false;render()}
+}
 export async function openBanquet(key){
  if(guests||loading)return;
+ sessionKey=key;
  loading=true;$('b-status').textContent='Загружаю рассадку…';
  try{
   const response=await fetch('./banquet.json',{cache:'no-cache'});
@@ -113,6 +138,7 @@ export async function openBanquet(key){
   const data=await unseal(key,await response.json(),'banquet-v1');
   guests=data.map(g=>({...g,search:normalize([g.name,g.raw,g.role,g.org,g.status,tableName(g.table)].join(' '))}));
   render();
+  if(mode==='changes'&&!history&&!historyLoading)loadHistory();
  }catch{
   $('b-status').replaceChildren('Не удалось загрузить рассадку. ',action('Повторить',()=>openBanquet(key)));
  }finally{loading=false}

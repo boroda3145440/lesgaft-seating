@@ -1,5 +1,5 @@
 import {aes,bytes,derive,seal,unseal} from './crypto.mjs?v=3';
-import {openBanquet} from './banquet.mjs?v=2';
+import {openBanquet} from './banquet.mjs?v=events1';
 import {pagesAccess} from './pages-access.mjs';
 const $=id=>document.getElementById(id);
 const api=['localhost','127.0.0.1'].includes(location.hostname)?'/state':'https://lesgaft-seating-sync.successfulvine16.chatgpt.site/state';
@@ -8,6 +8,7 @@ let row=1,selected=null,from=null,changes=false;
 let banquet=false;
 const guestFormat='seating-guests-v2';
 let catalog=[],addedNames=[],guestRevision=0;
+let protocolOrder=new Map();
 function loadGuests(names){
  addedNames=names;
  catalog=base.catalog.concat(names.map(name=>({name,block:false})));
@@ -15,6 +16,10 @@ function loadGuests(names){
 const norm=s=>s.toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
 const loc=k=>{const [r,n]=k.split('-').map(Number);return (r?'Ряд '+r:'Ряд не указан')+' · '+(n?'место '+n:'без номера')};
 const name=(id)=>id==null?'Без подписи':catalog[id].name;
+function compareGuests(a,b){
+ const order=id=>protocolOrder.get(norm(name(id)))??Number.MAX_SAFE_INTEGER;
+ return order(a)-order(b)||name(a).localeCompare(name(b),'ru');
+}
 function el(tag,txt,cls){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e}
 function button(txt,fn,cls){const b=el('button',txt,cls);b.type='button';b.onclick=fn;return b}
 function small(e,s){e.append(el('small',s))}
@@ -27,7 +32,7 @@ function stats(){
    const a=was[id],b=now[id];
    const type=!a.length?'Только после':!b.length?'Только до':a.length>1||b.length>1||b.some(k=>k.startsWith('0-'))?'Уточнить':'Пересели';
    return [{id,a,b,type}];
- }).sort((a,b)=>name(a.id).localeCompare(name(b.id),'ru'));
+ }).sort((a,b)=>compareGuests(a.id,b.id));
 }
 async function ask(title,body,ok){
  const d=$('dialog');$('dtitle').textContent=title;$('dtext').textContent=body;$('dokay').hidden=!ok;$('dokay').textContent=ok||'';
@@ -63,7 +68,7 @@ async function refresh(manual=false){
   }
   const reconnect=!online;online=true;
   if(update||reconnect||manual)updateView();
-  message('Общая рассадка · версия '+(revision+1)+(from?' · выбери новое место':''));
+  message(from?'Выберите новое место':'Общая рассадка');
  }catch{online=false;from=null;render();message(revision?'Связь потеряна. Показана последняя полученная версия.':'Хранилище недоступно. Показана рассадка из таблицы от 30.11.2026.',true)}
  finally{polling=false}
 }
@@ -114,6 +119,7 @@ async function enterPin(value){
    const source=await timedFetch('./baseline.json',{cache:'reload'},30000);
    if(!source.ok)throw Error('source');
    const file=await source.json();key=await aes(bytes(a.raw));base=await unseal(key,file.baseline);
+   protocolOrder=new Map((base.protocolOrder||[]).map((label,i)=>[label,i]));
    failure='Код принят. Браузер не смог открыть схему. Открой ссылку в обновлённом браузере.';
    if(snapshot){
     const saved=snapshot.box?await unseal(key,snapshot.box,snapshot.box.format||''):{};
@@ -247,7 +253,7 @@ function selectSeat(k){
 }
 function renderSearch(){
  const q=norm($('search').value),hits=$('hits');hits.replaceChildren();hits.hidden=!q||changes;if(hits.hidden)return;
- const matches=catalog.flatMap((p,id)=>norm(p.name).includes(q)?[id]:[]);const now=addresses(current),was=addresses(base.before);
+ const matches=catalog.flatMap((p,id)=>norm(p.name).includes(q)?[id]:[]).sort(compareGuests);const now=addresses(current),was=addresses(base.before);
  for(const id of matches.slice(0,40)){const dest=now[id].length?now[id]:was[id];for(const k of dest){
   const b=button(name(id),()=>now[id].length?selectSeat(k):ask(name(id),'Только в исходной схеме: '+loc(k),null),'hit');small(b,(now[id].length?'Сейчас: ':'Только до: ')+loc(k));hits.append(b);
  }}
@@ -261,14 +267,15 @@ function renderChanges(){
 }
 function render(){
  $('banquet').hidden=!banquet;
+ $('concerttab').setAttribute('aria-pressed',String(!banquet));
+ $('concert-views').hidden=banquet;
  $('banquettab').setAttribute('aria-pressed',String(banquet));
- $('app').querySelector('.topline h1').textContent=banquet?'Рассадка на банкете':'Рассадка в зале';
+ $('app').querySelector('.topline h1').textContent=banquet?'Рассадка на банкете':'Рассадка на концерте';
  document.querySelector('.brand small').textContent=banquet?'Юбилей · Банкет':'Конгресс · Схема зала';
  $('sync').hidden=banquet;$('refresh').hidden=banquet;
  $('search').closest('.tools').hidden=banquet;
  if(banquet){
   for(const id of ['hall','changes','hits','undo','addguest'])$(id).hidden=true;
-  for(const id of ['halltab','changetab'])$(id).setAttribute('aria-pressed','false');
   return;
  }
  $('hall').hidden=changes;$('changes').hidden=!changes;$('halltab').setAttribute('aria-pressed',String(!changes));$('changetab').setAttribute('aria-pressed',String(changes));
@@ -278,6 +285,7 @@ function render(){
  if(changes)renderChanges();else renderHall();renderSearch();
 }
 $('halltab').onclick=()=>{banquet=false;changes=false;render()};$('changetab').onclick=()=>{banquet=false;changes=true;from=null;render()};$('filter').onchange=renderChanges;
+$('concerttab').onclick=()=>{banquet=false;render()};
 $('banquettab').onclick=()=>{banquet=true;from=null;render();openBanquet(key)};
 $('search').oninput=()=>{if(changes)renderChanges();renderSearch()};$('refresh').onclick=()=>refresh(true);
 async function save(next,h,expected,names=addedNames,success='Пересадка сохранена'){
@@ -289,7 +297,7 @@ async function save(next,h,expected,names=addedNames,success='Пересадка
   const box=await seal(key,{delta:next,history:h,addedNames:names},format);
   if(format)box.format=format;
   const r=await request('PUT',{revision:expected,box});
-  loadGuests(names);delta=next;history=h;revision=r.revision;message(success+' · версия '+(revision+1));
+  loadGuests(names);delta=next;history=h;revision=r.revision;message(success);
  }
  catch(e){failed=true;message(e.status===409?'Другой редактор уже изменил рассадку. Обновляю схему.':'Не удалось подтвердить сохранение. Проверяю общую схему.',true)}
  finally{busy=false;updateView();if(failed){await refresh(true);await ask('Проверь места','Получена последняя доступная версия. Перед повтором проверь новое место гостя.',null)}}
