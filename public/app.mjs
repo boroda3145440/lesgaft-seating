@@ -1,11 +1,13 @@
 import {aes,bytes,derive,seal,unseal} from './crypto.mjs?v=3';
-import {openBanquet} from './banquet.mjs?v=events1';
+import {openBanquet,selectBanquetView} from './banquet.mjs?v=portal1';
 import {pagesAccess} from './pages-access.mjs';
 const $=id=>document.getElementById(id);
 const api=['localhost','127.0.0.1'].includes(location.hostname)?'/state':'https://lesgaft-seating-sync.successfulvine16.chatgpt.site/state';
 let base,key,access,current,delta={},history=[],revision=0,online=false,busy=false,polling=false;
 let row=1,selected=null,from=null,changes=false;
 let banquet=false;
+let section='concert';
+let sharedViewPin='',transferUnlocked=false,transferGateReady=false,triedTransferPin=false;
 const guestFormat='seating-guests-v2';
 let catalog=[],addedNames=[],guestRevision=0;
 let protocolOrder=new Map();
@@ -126,12 +128,13 @@ async function enterPin(value){
     revision=snapshot.revision;delta=saved.delta||{};history=saved.history||[];loadGuests(saved.addedNames||[]);
     sessionPin=pin;usingPublication=true;
    }else{loadGuests([])}
-   access=a;$('zoom').value='fit';$('role').textContent=a.role==='edit'?'Редактор':'Просмотр';
-   $('gate').hidden=true;$('app').hidden=false;$('logout').hidden=false;
-   updateView();
+   access=a;$('zoom').value=matchMedia('(max-width:720px)').matches?'1':'.85';$('role').textContent=a.role==='edit'?'Редактор':'Просмотр';
+   if(a.role==='view'){sharedViewPin=pin;tryTransferSession()}
+   syncShell();updateView();
+   if(banquet)void openBanquet(key);
    if(usingPublication){message('Опубликованная рассадка · подключаю общие правки…');void connectLive(pin)}
    else{message('Подключаю общую рассадку…');await refresh(true)}
- }catch{access=null;$('gate').hidden=false;$('app').hidden=true;$('logout').hidden=true;prompt.textContent=failure}
+ }catch{access=null;syncShell();prompt.textContent=failure}
  finally{field.value='';paintDots();entering=false;field.readOnly=false;panel.classList.remove('busy');if(!$('gate').hidden)$('dots').classList.add('shake')}
 }
 $('pwd').oninput=e=>enterPin(e.target.value);
@@ -247,6 +250,7 @@ function renderHall(){
 for(const r of [...Array.from({length:25},(_,i)=>i+1),0])$('rowselect').add(new Option(r?'Ряд '+r:'Ряд не указан',String(r)));
 $('rowselect').onchange=e=>pickRow(Number(e.target.value));
 function selectSeat(k){
+ if(changes)location.hash='concert';
  changes=false;selected=k;row=Number(k.split('-')[0]);$('search').value='';render();
  const seat=$('seat-'+(anchors.get(k)||k));
  if(seat){seat.scrollIntoView({block:'center',inline:'center'});seat.focus({preventScroll:true})}
@@ -254,10 +258,11 @@ function selectSeat(k){
 function renderSearch(){
  const q=norm($('search').value),hits=$('hits');hits.replaceChildren();hits.hidden=!q||changes;if(hits.hidden)return;
  const matches=catalog.flatMap((p,id)=>norm(p.name).includes(q)?[id]:[]).sort(compareGuests);const now=addresses(current),was=addresses(base.before);
- for(const id of matches.slice(0,40)){const dest=now[id].length?now[id]:was[id];for(const k of dest){
+ const placed=matches.filter(id=>now[id].length||was[id].length);
+ for(const id of placed.slice(0,40)){const dest=now[id].length?now[id]:was[id];for(const k of dest){
   const b=button(name(id),()=>now[id].length?selectSeat(k):ask(name(id),'Только в исходной схеме: '+loc(k),null),'hit');small(b,(now[id].length?'Сейчас: ':'Только до: ')+loc(k));hits.append(b);
  }}
- if(!matches.length)hits.textContent='Совпадений нет.';if(matches.length>40)hits.append(el('p','Показаны первые 40 записей. Уточни имя.'));
+ if(!placed.length)hits.textContent='Гость не найден. Проверьте написание фамилии.';if(placed.length>40)hits.append(el('p','Показаны первые 40 записей. Уточните имя.'));
 }
 function renderChanges(){
  const out=$('changeitems');out.replaceChildren();const q=norm($('search').value),filter=$('filter').value;
@@ -266,12 +271,10 @@ function renderChanges(){
  const b=button(name(x.id),()=>x.b.length===1?selectSeat(x.b[0]):ask(name(x.id),body,null),'change');small(b,x.type+' · '+body.replace('\n','  /  '));out.append(b)}
 }
 function render(){
+ if(section==='transfers')return;
  $('banquet').hidden=!banquet;
- $('concerttab').setAttribute('aria-pressed',String(!banquet));
  $('concert-views').hidden=banquet;
- $('banquettab').setAttribute('aria-pressed',String(banquet));
  $('app').querySelector('.topline h1').textContent=banquet?'Рассадка на банкете':'Рассадка на концерте';
- document.querySelector('.brand small').textContent=banquet?'Юбилей · Банкет':'Конгресс · Схема зала';
  $('sync').hidden=banquet;$('refresh').hidden=banquet;
  $('search').closest('.tools').hidden=banquet;
  if(banquet){
@@ -284,9 +287,77 @@ function render(){
  $('addguest').hidden=access.role!=='edit';$('addguest').disabled=!online||busy;
  if(changes)renderChanges();else renderHall();renderSearch();
 }
-$('halltab').onclick=()=>{banquet=false;changes=false;render()};$('changetab').onclick=()=>{banquet=false;changes=true;from=null;render()};$('filter').onchange=renderChanges;
-$('concerttab').onclick=()=>{banquet=false;render()};
-$('banquettab').onclick=()=>{banquet=true;from=null;render();openBanquet(key)};
+$('halltab').onclick=()=>{location.hash='concert'};
+$('changetab').onclick=()=>{location.hash='concert/changes'};
+$('filter').onchange=renderChanges;
+const transferFrame=$('transfer-frame');
+let transferTimer,transferReady=false;
+function syncShell(){
+ const transfers=section==='transfers';
+ $('gate').hidden=transfers||Boolean(access);$('app').hidden=transfers||!access;
+ $('transfer-panel').hidden=!transfers;$('logout').hidden=!access&&!transferUnlocked;
+ $('role').hidden=transfers||!access;
+ $('gate-title').textContent=banquet?'Рассадка на банкете':'Рассадка на концерте';
+ for(const [id,value] of [['concerttab','concert'],['banquettab','banquet'],['transfertab','transfers']]){
+  const a=$(id);if(value===section)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
+ }
+}
+function expectedTransferFrame(){
+ try{return transferFrame.contentWindow.location.pathname.replace(/index\.html$/,'')===new URL('../lesgaft-congress/',location.href).pathname}
+ catch{return false}
+}
+function tryTransferSession(){
+ if(section!=='transfers'||!expectedTransferFrame()||!transferGateReady||triedTransferPin||!sharedViewPin)return;
+ triedTransferPin=true;transferFrame.contentWindow.postMessage({type:'congress-transfer-session',pin:sharedViewPin},location.origin);
+}
+function openTransfers(view){
+ const url=new URL('../lesgaft-congress/',location.href);
+ const direct=new URL(url);direct.searchParams.set('standalone','1');direct.hash=view;
+ $('transfer-direct').href=direct.href;
+ if(transferFrame.getAttribute('src')){
+  tryTransferSession();
+  if(transferReady&&view)transferFrame.contentWindow.postMessage({type:'congress-transfer-view',view},location.origin);
+  return;
+ }
+ url.searchParams.set('embedded','1');url.hash=view;transferFrame.src=url.href;
+ $('transfer-status').textContent='Загружаем трансферы…';
+ transferTimer=setTimeout(()=>{$('transfer-status').textContent='Если раздел не загрузился, откройте трансферы отдельно.'},10000);
+}
+window.addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==transferFrame.contentWindow||!expectedTransferFrame())return;
+ if(e.data?.type==='congress-transfer-gate'){transferGateReady=true;tryTransferSession();return}
+ if(e.data?.type==='congress-transfer-route'&&['trips','program','vip'].includes(e.data.view)){
+  const hash='#transfers'+(e.data.view==='trips'?'':'/'+e.data.view);
+  $('transfertab').hash=hash;
+  if(section==='transfers'&&location.hash!==hash)window.history.replaceState(null,'',hash);
+  return;
+ }
+ if(e.data?.type==='congress-transfer-open'&&/^\d{4}$/.test(e.data.pin)){
+  transferUnlocked=true;transferGateReady=false;sharedViewPin=e.data.pin;syncShell();return;
+ }
+ if(e.data?.type!=='congress-transfer-size')return;
+ const h=e.data.height;if(!Number.isFinite(h)||h<=0)return;
+ transferReady=true;clearTimeout(transferTimer);$('transfer-status').textContent='';
+ transferFrame.style.height=Math.max(300,Math.min(h,150000))+'px';
+});
+function route(){
+ const [area,view='']=location.hash.slice(1).split('/');
+ section=['concert','banquet','transfers'].includes(area)?area:'concert';
+ banquet=section==='banquet';from=null;
+ if(section==='concert'){changes=view==='changes';$('concerttab').hash=changes?'concert/changes':'concert'}
+ if(banquet){
+  const mode=['list','changes'].includes(view)?view:'map';
+  $('banquettab').hash=mode==='map'?'banquet':'banquet/'+mode;
+  selectBanquetView(mode);
+ }
+ syncShell();
+ document.title=({concert:'Концерт',banquet:'Банкет',transfers:'Трансферы'})[section]+' · Университет Лесгафта';
+ if(section==='transfers'){openTransfers(['program','vip'].includes(view)?view:'trips');return}
+ if(access){render();if(banquet)void openBanquet(key)}
+ else if(sharedViewPin&&!entering){const pin=sharedViewPin;sharedViewPin='';void enterPin(pin)}
+}
+window.addEventListener('hashchange',route);
+route();
 $('search').oninput=()=>{if(changes)renderChanges();renderSearch()};$('refresh').onclick=()=>refresh(true);
 async function save(next,h,expected,names=addedNames,success='Пересадка сохранена'){
  if(!online||busy||expected!==revision){message('Схема изменилась. Выбери место заново.',true);return false}

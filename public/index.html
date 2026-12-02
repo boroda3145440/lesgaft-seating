@@ -1,6 +1,7 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#153d39"><meta name="referrer" content="no-referrer"><title>Конгресс · Рассадка</title><link rel="stylesheet" href="./style.css?v=guests3"><link rel="stylesheet" href="./pin.css?v=2"></head><body>
-<header><div class="brand"><b class="brandmark" aria-hidden="true">Л</b><div>Университет Лесгафта<small>Концерт и банкет</small></div></div><div class="account"><span id="role"></span><button hidden id="logout">Выйти</button></div></header>
-<main id="gate"><div class="gatehead"><div class="head"><p class="kicker">Конгресс и форум РКАСУ · Санкт-Петербург</p><h1>Рассадка гостей</h1></div></div>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#172e50"><meta name="robots" content="noindex,nofollow"><link rel="icon" href="./lesgaft-130.png"><meta name="referrer" content="no-referrer"><title>Конгресс и форум РКАСУ</title><link rel="stylesheet" href="./style.css?v=guests3"><link rel="stylesheet" href="./pin.css?v=2"></head><body>
+<header class="masthead"><div class="brand"><img src="./lesgaft-130.png" alt="130 лет Университету Лесгафта" width="100" height="57"><div>Университет Лесгафта<small>Конгресс и форум РКАСУ</small></div></div><div class="account"><span id="role"></span><button hidden id="logout">Выйти</button></div></header>
+<nav class="portal-nav" aria-label="Разделы конгресса"><a id="concerttab" href="#concert" aria-current="page">Концерт</a><a id="banquettab" href="#banquet">Банкет</a><a id="transfertab" href="#transfers">Трансферы</a></nav>
+<main id="gate"><div class="gatehead"><div class="head"><p class="kicker">Санкт-Петербург · декабрь 2026</p><h1 id="gate-title">Рассадка на концерте</h1></div><div class="seat-lines" aria-hidden="true"></div></div>
 <section class="pin" id="pinpanel" aria-labelledby="prompt">
       <h2 class="pin-title" id="prompt" aria-live="polite">Введите код-пароль</h2>
       <div class="pin-dots" id="dots">
@@ -27,7 +28,8 @@
       <noscript>Для ввода кода включите JavaScript.</noscript>
     </section>
 </main>
-<main id="app" hidden><nav class="event-nav" aria-label="Мероприятие"><button id="concerttab" aria-pressed="true">Концерт</button><button id="banquettab" aria-pressed="false">Банкет</button></nav>
+<main id="transfer-panel" hidden aria-label="Трансферы"><p id="transfer-status" role="status"></p><iframe id="transfer-frame" title="Программа и трансферы конгресса" referrerpolicy="no-referrer"></iframe><a id="transfer-direct" href="../lesgaft-congress/?standalone=1">Открыть трансферы отдельно</a></main>
+<main id="app" hidden>
 <div class="topline"><div><h1>Рассадка на концерте</h1><div id="sync" role="status"></div></div><div><button id="addguest" class="primary" hidden>Добавить гостя</button> <button id="refresh">Обновить</button> <button id="undo" hidden>Отменить пересадку</button></div></div>
 <nav id="concert-views" class="view-nav" aria-label="Концерт"><button id="halltab" aria-pressed="true">Схема зала</button><button id="changetab" aria-pressed="false">Пересадки</button></nav>
 <section id="banquet" hidden aria-label="Рассадка на банкете">
@@ -35,7 +37,7 @@
   <label class="sr" for="b-search">Поиск по ФИО, должности или организации</label><input id="b-search" type="search" placeholder="Фамилия, должность или организация" autocomplete="off"></div>
   <p id="b-status" role="status"></p><div id="b-content"></div>
 </section>
-<div class="tools"><label class="sr" for="search">Поиск гостя</label><input id="search" type="search" placeholder="Найти по фамилии или имени" autocomplete="off"></div><div id="hits" hidden></div>
+<div class="tools"><label class="sr" for="search">Поиск гостя</label><input id="search" type="search" placeholder="Поиск по фамилии или имени" autocomplete="off"></div><div id="hits" hidden></div>
 <section id="hall"><div class="maptools">
   <div class="sections" aria-label="Участок схемы"><button type="button" data-sector="left">Места 30–16</button><button type="button" data-sector="aisle">Проход</button><button type="button" data-sector="right">Места 15–1</button></div>
   <label>Ряд <select id="rowselect"></select></label>
@@ -53,4 +55,4 @@
   <p id="guesthint" aria-live="polite"></p>
   <div class="buttons"><button id="guestcancel" type="button">Отмена</button><button class="primary" type="submit">Добавить</button></div>
 </form></dialog>
-<link rel="stylesheet" href="./banquet.css?v=events1"><script type="module" src="./app.mjs?v=events1"></script></body></html>
+<link rel="stylesheet" href="./banquet.css?v=events1"><link rel="stylesheet" href="./portal.css?v=1"><script type="module" src="./app.mjs?v=portal1"></script></body></html>

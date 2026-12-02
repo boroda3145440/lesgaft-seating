@@ -26,6 +26,7 @@ function action(label,fn,cls){
 }
 function choose(n,scroll=false){
  selected=n;query='';$('b-search').value='';mode='map';render();
+ if(location.hash!=='#banquet')location.hash='banquet';
  if(scroll&&matchMedia('(max-width:760px)').matches)$('b-roster').scrollIntoView({block:'start'});
 }
 function drawMap(matches){
@@ -111,9 +112,12 @@ function render(){
  }
 }
 $('b-search').addEventListener('input',e=>{query=normalize(e.target.value);render()});
-$('b-map-mode').onclick=()=>{mode='map';render()};
-$('b-list-mode').onclick=()=>{mode='list';render()};
-$('b-changes-mode').onclick=()=>{mode='changes';render();if(!history)loadHistory()};
+export function selectBanquetView(value){
+ mode=value;render();if(mode==='changes'&&!history)loadHistory();
+}
+$('b-map-mode').onclick=()=>{location.hash='banquet'};
+$('b-list-mode').onclick=()=>{location.hash='banquet/list'};
+$('b-changes-mode').onclick=()=>{location.hash='banquet/changes'};
 async function loadHistory(){
  if(historyLoading||!sessionKey)return;
  historyLoading=true;historyFailed=false;render();
