@@ -28,7 +28,12 @@
     </section>
 </main>
 <main id="app" hidden><div class="topline"><div><h1>Рассадка в зале</h1><div id="sync" role="status"></div></div><div><button id="addguest" class="primary" hidden>Добавить гостя</button> <button id="refresh">Обновить</button> <button id="undo" hidden>Отменить пересадку</button></div></div>
-<nav><button id="halltab" aria-pressed="true">Схема зала</button><button id="changetab" aria-pressed="false">Все пересадки</button></nav>
+<nav><button id="halltab" aria-pressed="true">Схема зала</button><button id="changetab" aria-pressed="false">Все пересадки</button><button id="banquettab" aria-pressed="false">Банкет</button></nav>
+<section id="banquet" hidden aria-label="Рассадка на банкете">
+  <div class="b-controls"><div class="b-switch" aria-label="Вид рассадки"><button id="b-map-mode" aria-pressed="true">Схема столов</button><button id="b-list-mode" aria-pressed="false">Список по столам</button></div>
+  <label class="sr" for="b-search">Поиск по ФИО, должности или организации</label><input id="b-search" type="search" placeholder="Фамилия, должность или организация" autocomplete="off"></div>
+  <p id="b-status" role="status"></p><div id="b-content"></div>
+</section>
 <div class="tools"><label class="sr" for="search">Поиск гостя</label><input id="search" type="search" placeholder="Найти по фамилии или имени" autocomplete="off"></div><div id="hits" hidden></div>
 <section id="hall"><div class="maptools">
   <div class="sections" aria-label="Участок схемы"><button type="button" data-sector="left">Места 30–16</button><button type="button" data-sector="aisle">Проход</button><button type="button" data-sector="right">Места 15–1</button></div>
@@ -47,4 +52,4 @@
   <p id="guesthint" aria-live="polite"></p>
   <div class="buttons"><button id="guestcancel" type="button">Отмена</button><button class="primary" type="submit">Добавить</button></div>
 </form></dialog>
-<script type="module" src="./app.mjs?v=guests3"></script></body></html>
+<link rel="stylesheet" href="./banquet.css?v=1"><script type="module" src="./app.mjs?v=banquet1"></script></body></html>

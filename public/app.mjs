@@ -1,8 +1,10 @@
 import {aes,bytes,derive,seal,unseal} from './crypto.mjs?v=3';
+import {openBanquet} from './banquet.mjs?v=1';
 const $=id=>document.getElementById(id);
 const api=['localhost','127.0.0.1'].includes(location.hostname)?'/state':'https://lesgaft-seating-sync.successfulvine16.chatgpt.site/state';
 let base,key,access,current,delta={},history=[],revision=0,online=false,busy=false,polling=false;
 let row=1,selected=null,from=null,changes=false;
+let banquet=false;
 const guestFormat='seating-guests-v2';
 let catalog=[],addedNames=[],guestRevision=0;
 function loadGuests(names){
@@ -210,13 +212,25 @@ function renderChanges(){
  const b=button(name(x.id),()=>x.b.length===1?selectSeat(x.b[0]):ask(name(x.id),body,null),'change');small(b,x.type+' · '+body.replace('\n','  /  '));out.append(b)}
 }
 function render(){
+ $('banquet').hidden=!banquet;
+ $('banquettab').setAttribute('aria-pressed',String(banquet));
+ $('app').querySelector('.topline h1').textContent=banquet?'Рассадка на банкете':'Рассадка в зале';
+ document.querySelector('.brand small').textContent=banquet?'Юбилей · Банкет':'Конгресс · Схема зала';
+ $('sync').hidden=banquet;$('refresh').hidden=banquet;
+ $('search').closest('.tools').hidden=banquet;
+ if(banquet){
+  for(const id of ['hall','changes','hits','undo','addguest'])$(id).hidden=true;
+  for(const id of ['halltab','changetab'])$(id).setAttribute('aria-pressed','false');
+  return;
+ }
  $('hall').hidden=changes;$('changes').hidden=!changes;$('halltab').setAttribute('aria-pressed',String(!changes));$('changetab').setAttribute('aria-pressed',String(changes));
  $('undo').hidden=access.role!=='edit';$('undo').disabled=!online||busy||!history.length;
  $('undo').textContent=history.at(-1)?.kind==='add'?'Отменить добавление':'Отменить пересадку';
  $('addguest').hidden=access.role!=='edit';$('addguest').disabled=!online||busy;
  if(changes)renderChanges();else renderHall();renderSearch();
 }
-$('halltab').onclick=()=>{changes=false;render()};$('changetab').onclick=()=>{changes=true;from=null;render()};$('filter').onchange=renderChanges;
+$('halltab').onclick=()=>{banquet=false;changes=false;render()};$('changetab').onclick=()=>{banquet=false;changes=true;from=null;render()};$('filter').onchange=renderChanges;
+$('banquettab').onclick=()=>{banquet=true;from=null;render();openBanquet(key)};
 $('search').oninput=()=>{if(changes)renderChanges();renderSearch()};$('refresh').onclick=()=>refresh(true);
 async function save(next,h,expected,names=addedNames,success='Пересадка сохранена'){
  if(!online||busy||expected!==revision){message('Схема изменилась. Выбери место заново.',true);return false}
