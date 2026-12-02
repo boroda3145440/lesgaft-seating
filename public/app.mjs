@@ -1,5 +1,5 @@
 import {aes,bytes,derive,seal,unseal} from './crypto.mjs?v=3';
-import {openBanquet} from './banquet.mjs?v=1';
+import {openBanquet} from './banquet.mjs?v=2';
 const $=id=>document.getElementById(id);
 const api=['localhost','127.0.0.1'].includes(location.hostname)?'/state':'https://lesgaft-seating-sync.successfulvine16.chatgpt.site/state';
 let base,key,access,current,delta={},history=[],revision=0,online=false,busy=false,polling=false;
@@ -32,9 +32,15 @@ async function ask(title,body,ok){
  const d=$('dialog');$('dtitle').textContent=title;$('dtext').textContent=body;$('dokay').hidden=!ok;$('dokay').textContent=ok||'';
  d.returnValue='';d.showModal();return new Promise(resolve=>d.addEventListener('close',()=>resolve(d.returnValue==='ok'),{once:true}));
 }
+async function timedFetch(url,options,milliseconds){
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),milliseconds);
+ try{return await fetch(url,{...options,signal:controller.signal})}
+ finally{clearTimeout(timeout)}
+}
 async function request(method,data){
- const res=await fetch(api,{method,cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(9000),
- headers:{Authorization:'Bearer '+(method==='PUT'?access.write:access.read),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ const res=await timedFetch(api,{method,cache:'no-store',credentials:'omit',
+ headers:{Authorization:'Bearer '+(method==='PUT'?access.write:access.read),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})},15000);
  if(!res.ok){const e=Error('HTTP '+res.status);e.status=res.status;throw e}return res.json();
 }
 function updateView(){current={...base.after,...delta};for(const k of Object.keys(current))if(current[k]==null)delete current[k];render()}
@@ -67,19 +73,25 @@ async function enterPin(value){
  prompt.textContent='Введите код-пароль';
  if(field.value.length!==4)return;
  const pin=field.value;entering=true;field.readOnly=true;panel.classList.add('busy');prompt.textContent='Проверяю код…';
+ let failure='Сервис входа недоступен. Проверь подключение к интернету и повтори вход.';
  try{
-   const response=await fetch(api.replace(/\/state$/,'/login'),{method:'POST',body:pin,credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(15000)});
+   if(!window.crypto?.subtle){failure='Открой ссылку по HTTPS в обычном браузере устройства.';throw Error('crypto')}
+   const response=await timedFetch(api.replace(/\/state$/,'/login'),{method:'POST',body:pin,credentials:'omit',cache:'no-store'},30000);
    if(response.status===401){prompt.textContent='Код не подошёл';return}
    if(response.status===429){prompt.textContent='Слишком много попыток. Попробуй позже.';return}
    if(!response.ok)throw Error('login');
+   failure='Сервис входа вернул ответ, который не удалось прочитать. Открой ссылку в браузере устройства.';
    const {box,salt}=await response.json(),a=await unseal(await derive(pin,salt),box);
-   const source=await fetch('./baseline.json',{cache:'no-cache'});
+   prompt.textContent='Код принят. Загружаю схему…';
+   failure='Код принят. Не удалось скачать схему зала. Обнови страницу и повтори вход.';
+   const source=await timedFetch('./baseline.json',{cache:'reload'},30000);
    if(!source.ok)throw Error('source');
    const file=await source.json();key=await aes(bytes(a.raw));base=await unseal(key,file.baseline);
+   failure='Код принят. Браузер не смог открыть схему. Открой ссылку в обновлённом браузере.';
    access=a;loadGuests([]);current={...base.after};$('zoom').value='fit';$('role').textContent=a.role==='edit'?'Редактор':'Просмотр';
    $('gate').hidden=true;$('app').hidden=false;$('logout').hidden=false;
    message('Подключаю общую рассадку…');render();await refresh(true);
- }catch{prompt.textContent='Не удалось загрузить зал. Проверь соединение и введи код ещё раз.'}
+ }catch{access=null;$('gate').hidden=false;$('app').hidden=true;$('logout').hidden=true;prompt.textContent=failure}
  finally{field.value='';paintDots();entering=false;field.readOnly=false;panel.classList.remove('busy');if(!$('gate').hidden)$('dots').classList.add('shake')}
 }
 $('pwd').oninput=e=>enterPin(e.target.value);
@@ -144,7 +156,9 @@ function scaleMap(){
 }
 document.querySelectorAll('[data-sector]').forEach(b=>b.onclick=()=>sector(b.dataset.sector));
 $('zoom').onchange=()=>{scaleMap();sector('aisle')};
-new ResizeObserver(()=>{if($('zoom').value==='fit'&&$('viewport').clientWidth)scaleMap()}).observe($('viewport'));
+function fitResizedMap(){if($('zoom').value==='fit'&&$('viewport').clientWidth)scaleMap()}
+if(window.ResizeObserver)new ResizeObserver(fitResizedMap).observe($('viewport'));
+else window.addEventListener('resize',fitResizedMap);
 function renderHall(){
  const map=$('map'),view=$('viewport'),top=view.scrollTop,left=view.scrollLeft;
  const covered=new Map();anchors.clear();
@@ -225,7 +239,7 @@ function render(){
  }
  $('hall').hidden=changes;$('changes').hidden=!changes;$('halltab').setAttribute('aria-pressed',String(!changes));$('changetab').setAttribute('aria-pressed',String(changes));
  $('undo').hidden=access.role!=='edit';$('undo').disabled=!online||busy||!history.length;
- $('undo').textContent=history.at(-1)?.kind==='add'?'Отменить добавление':'Отменить пересадку';
+ $('undo').textContent=history[history.length-1]?.kind==='add'?'Отменить добавление':'Отменить пересадку';
  $('addguest').hidden=access.role!=='edit';$('addguest').disabled=!online||busy;
  if(changes)renderChanges();else renderHall();renderSearch();
 }
@@ -305,7 +319,7 @@ async function move(src,dst){
  const d={...delta};put(d,dst,p);put(d,src,q);
  selected=dst;row=Number(dst.split('-')[0]);await save(d,[...history.slice(-39),{src,dst,p,q:q??null}],expected);
 }
-$('undo').onclick=async()=>{const last=history.at(-1),expected=revision;if(!last)return;
+$('undo').onclick=async()=>{const last=history[history.length-1],expected=revision;if(!last)return;
  if(last.kind==='add'){
   if(!await ask('Отменить добавление?',name(last.p)+' · '+loc(last.dst)+'. Место освободится.','Отменить добавление'))return;
   const d={...delta};put(d,last.dst,null);

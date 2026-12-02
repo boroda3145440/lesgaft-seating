@@ -1,4 +1,6 @@
 #logout{color:#193e35}
+.b-status-line,.b-origin,.b-source{font-size:.82rem;line-height:1.35;display:block;margin-top:3px}
+.b-origin{color:#76522a}.b-source{color:#47685c;width:max-content;text-underline-offset:2px}
 #banquet{--wine:#73374b;--sand:#b49a72;--paper:#fbf9f4;margin-top:16px}
 .b-controls,.b-switch,.b-roster-head,.b-person-name{display:flex;align-items:center;gap:12px}
 .b-controls{justify-content:space-between;flex-wrap:wrap;margin:0 0 16px}

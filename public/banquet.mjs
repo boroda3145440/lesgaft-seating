@@ -49,8 +49,15 @@ function person(g,showTable){
  name.append(elem('strong','',g.name));
  if(showTable)name.append(action(tableName(g.table),()=>choose(g.table,true),'b-ref'));
  item.append(name);
- item.append(elem('div','b-role',g.role==='Не указано'?'Должность не указана':g.role));
+ if(g.role&&g.role!=='Не указано')item.append(elem('div','b-role',g.role));
  if(g.org)item.append(elem('div','b-org',g.org));
+ if(g.status)item.append(elem('div','b-status-line',g.status));
+ if(!g.role&&!g.status)item.append(elem('div','b-org','Должность уточняется'));
+ if(g.provisional)item.append(elem('small','b-origin','По сведениям организаторов, требуется подтверждение'));
+ if(g.url){
+  const source=elem('a','b-source','Источник сведений');
+  source.href=g.url;source.target='_blank';source.rel='noopener noreferrer';item.append(source);
+ }
  if(g.note)item.append(elem('p','b-note',g.note));
  return item;
 }
@@ -104,7 +111,7 @@ export async function openBanquet(key){
   const response=await fetch('./banquet.json',{cache:'no-cache'});
   if(!response.ok)throw Error('load');
   const data=await unseal(key,await response.json(),'banquet-v1');
-  guests=data.map(g=>({...g,search:normalize([g.name,g.raw,g.role,g.org,tableName(g.table)].join(' '))}));
+  guests=data.map(g=>({...g,search:normalize([g.name,g.raw,g.role,g.org,g.status,tableName(g.table)].join(' '))}));
   render();
  }catch{
   $('b-status').replaceChildren('Не удалось загрузить рассадку. ',action('Повторить',()=>openBanquet(key)));
