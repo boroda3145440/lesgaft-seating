@@ -33,7 +33,7 @@
 <div class="topline"><div><h1>Рассадка на концерте</h1><div id="sync" role="status"></div></div><div><button id="addguest" class="primary" hidden>Добавить гостя</button> <button id="refresh">Обновить</button> <button id="undo" hidden>Отменить пересадку</button></div></div>
 <nav id="concert-views" class="view-nav" aria-label="Концерт"><button id="halltab" aria-pressed="true">Схема зала</button><button id="changetab" aria-pressed="false">Пересадки</button></nav>
 <section id="banquet" hidden aria-label="Рассадка на банкете">
-  <div class="b-controls"><nav class="view-nav" aria-label="Банкет"><button id="b-map-mode" aria-pressed="true">Схема столов</button><button id="b-list-mode" aria-pressed="false">Список по столам</button><button id="b-changes-mode" aria-pressed="false">Пересадки</button></nav>
+  <div class="b-controls"><nav class="view-nav" aria-label="Банкет"><button id="b-map-mode" aria-pressed="true">Схема столов</button><button id="b-list-mode" aria-pressed="false">Список по столам</button><button id="b-reserve-mode" aria-pressed="false">Резерв</button><button id="b-changes-mode" aria-pressed="false">Пересадки</button></nav>
   <label class="sr" for="b-search">Поиск по ФИО, должности или организации</label><input id="b-search" type="search" placeholder="Фамилия, должность или организация" autocomplete="off"></div>
   <p id="b-status" role="status"></p><div id="b-content"></div>
 </section>
@@ -64,8 +64,8 @@
     <label>Должность<input id="b-new-role" maxlength="250"></label>
     <label>Организация<input id="b-new-org" maxlength="250"></label>
   </div>
-  <label>Куда посадить<select id="b-destination"></select></label>
+  <label id="b-destination-label">Куда посадить<select id="b-destination"></select></label>
   <p id="b-edit-error" role="status"></p>
   <div class="buttons"><button type="button" id="b-cancel">Отмена</button><button type="submit" class="primary" id="b-submit">Сохранить</button></div>
 </form></dialog>
-<link rel="stylesheet" href="./banquet.css?v=seats3"><link rel="stylesheet" href="./portal.css?v=2"><script type="module" src="./app.mjs?v=seats3"></script></body></html>
+<link rel="stylesheet" href="./banquet.css?v=reserve4"><link rel="stylesheet" href="./portal.css?v=2"><script type="module" src="./app.mjs?v=reserve4"></script></body></html>

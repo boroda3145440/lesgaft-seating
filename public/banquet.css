@@ -36,7 +36,7 @@
 @media(max-width:760px){.b-layout{grid-template-columns:minmax(0,1fr);gap:12px}.b-floor{aspect-ratio:1.14}.b-stage{font-size:.82rem}.b-controls{gap:8px}.b-controls input{width:100%}#banquet .b-table{width:9%;min-height:28px}.b-person{padding:10px 12px}.b-roster-head{padding:11px 12px}.b-panel{scroll-margin:10px}}
 
 .b-vacancy{padding:10px 18px;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#516174;background:#f8faff;border-top:1px dashed #cbd2e4}
-.b-place{margin:10px 16px}.b-move{font-size:.8rem;padding:5px 9px;white-space:nowrap;line-height:1.35}
+.b-reserve-actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px}.b-move{font-size:.8rem;padding:5px 9px;white-space:nowrap;line-height:1.35}
 .b-map-key,.b-overflow{font-size:.88rem;margin:10px 0;color:#465775}.b-overflow{color:#8e3d09;margin:10px 18px}
 .b-free-badge,.b-over-badge{position:absolute;right:-20%;top:-19%;font:700 clamp(9px,.78vw,12px)/1.15 Arial,sans-serif;padding:2px 3px;border-radius:8px;background:#def5eb;color:#125541;border:1px solid #65a493;pointer-events:none}
 .b-over-badge{background:#ffead9;color:#7a2c00;border-color:#cc7b3d}

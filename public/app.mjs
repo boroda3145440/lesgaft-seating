@@ -1,5 +1,5 @@
 import {aes,bytes,derive,unseal} from './crypto.mjs?v=3';
-import {openBanquet,selectBanquetView,syncBanquet} from './banquet.mjs?v=seats3';
+import {openBanquet,selectBanquetView,syncBanquet} from './banquet.mjs?v=reserve4';
 import {readState,writeState} from './shared-state.mjs';
 import {pagesAccess} from './pages-access.mjs';
 const $=id=>document.getElementById(id);
@@ -55,7 +55,7 @@ async function request(method,data){
 }
 function updateView(){current={...base.after,...delta};for(const k of Object.keys(current))if(current[k]==null)delete current[k];render()}
 async function refresh(manual=false){
- if(usingPublication){if(manual)await connectLive(sessionPin);return}
+ if(usingPublication){if(manual||(banquet&&access?.role==='edit'))await connectLive(sessionPin);return}
  if(!access||busy||polling)return;polling=true;
  try{
   const next=await request('GET');
@@ -361,7 +361,7 @@ function route(){
  banquet=section==='banquet';from=null;
  if(section==='concert'){changes=view==='changes';$('concerttab').hash=changes?'concert/changes':'concert'}
  if(banquet){
-  const mode=['list','changes'].includes(view)?view:'map';
+  const mode=['list','reserve','changes'].includes(view)?view:'map';
   $('banquettab').hash=mode==='map'?'banquet':'banquet/'+mode;
   selectBanquetView(mode);
  }
