@@ -1,5 +1,6 @@
 import {aes,bytes,derive,seal,unseal} from './crypto.mjs?v=3';
 import {openBanquet} from './banquet.mjs?v=2';
+import {pagesAccess} from './pages-access.mjs';
 const $=id=>document.getElementById(id);
 const api=['localhost','127.0.0.1'].includes(location.hostname)?'/state':'https://lesgaft-seating-sync.successfulvine16.chatgpt.site/state';
 let base,key,access,current,delta={},history=[],revision=0,online=false,busy=false,polling=false;
@@ -45,11 +46,15 @@ async function request(method,data){
 }
 function updateView(){current={...base.after,...delta};for(const k of Object.keys(current))if(current[k]==null)delete current[k];render()}
 async function refresh(manual=false){
+ if(usingPublication){if(manual)await connectLive(sessionPin);return}
  if(!access||busy||polling)return;polling=true;
  try{
   const next=await request('GET');
   if(!Number.isInteger(next.revision))throw Error('format');
-  if(next.revision<revision||busy)return;
+  if(busy)return;
+  if(next.revision<revision){
+   online=false;render();message('Показана последняя полученная рассадка. Ожидаю обновления общей версии.',true);return;
+  }
   const update=next.revision!==revision;
   if(update){
    const record=next.box?await unseal(key,next.box,next.box.format||''):{delta:{},history:[]};
@@ -63,6 +68,25 @@ async function refresh(manual=false){
  finally{polling=false}
 }
 let entering=false;
+let sessionPin='',connecting=false,usingPublication=false;
+async function serverAccess(pin){
+ const response=await timedFetch(api.replace(/\/state$/,'/login'),{method:'POST',body:pin,credentials:'omit',cache:'no-store'},9000);
+ if(!response.ok)throw Error(response.status===401?'code':response.status===429?'wait':'login');
+ const {box,salt}=await response.json();
+ return unseal(await derive(pin,salt),box);
+}
+async function connectLive(pin){
+ if(connecting||!usingPublication||!access)return;
+ connecting=true;
+ try{
+  const live=await serverAccess(pin);
+  if(live.role!==access.role)throw Error('profile');
+  access=live;sessionPin='';usingPublication=false;
+  await refresh(true);
+ }catch{
+  message('Опубликованная рассадка · только просмотр. Общие правки сейчас недоступны.',true);
+ }finally{connecting=false}
+}
 function paintDots(){
  $('dots').querySelectorAll('.pin-dot').forEach((dot,i)=>dot.classList.toggle('on',i<$('pwd').value.length));
 }
@@ -73,24 +97,34 @@ async function enterPin(value){
  prompt.textContent='Введите код-пароль';
  if(field.value.length!==4)return;
  const pin=field.value;entering=true;field.readOnly=true;panel.classList.add('busy');prompt.textContent='Проверяю код…';
- let failure='Сервис входа недоступен. Проверь подключение к интернету и повтори вход.';
+ let failure='Не удалось загрузить данные для входа. Обнови страницу и повтори попытку.';
  try{
    if(!window.crypto?.subtle){failure='Открой ссылку по HTTPS в обычном браузере устройства.';throw Error('crypto')}
-   const response=await timedFetch(api.replace(/\/state$/,'/login'),{method:'POST',body:pin,credentials:'omit',cache:'no-store'},30000);
-   if(response.status===401){prompt.textContent='Код не подошёл';return}
-   if(response.status===429){prompt.textContent='Слишком много попыток. Попробуй позже.';return}
-   if(!response.ok)throw Error('login');
-   failure='Сервис входа вернул ответ, который не удалось прочитать. Открой ссылку в браузере устройства.';
-   const {box,salt}=await response.json(),a=await unseal(await derive(pin,salt),box);
+   let a,snapshot;
+   try{({access:a,snapshot}=await pagesAccess(pin,timedFetch))}
+   catch(pagesError){
+    try{a=await serverAccess(pin)}catch(e){
+     if(e.message==='code'||pagesError.message==='code')failure='Код не подошёл';
+     if(e.message==='wait')failure='Слишком много попыток. Попробуй позже.';
+     throw e;
+    }
+   }
    prompt.textContent='Код принят. Загружаю схему…';
    failure='Код принят. Не удалось скачать схему зала. Обнови страницу и повтори вход.';
    const source=await timedFetch('./baseline.json',{cache:'reload'},30000);
    if(!source.ok)throw Error('source');
    const file=await source.json();key=await aes(bytes(a.raw));base=await unseal(key,file.baseline);
    failure='Код принят. Браузер не смог открыть схему. Открой ссылку в обновлённом браузере.';
-   access=a;loadGuests([]);current={...base.after};$('zoom').value='fit';$('role').textContent=a.role==='edit'?'Редактор':'Просмотр';
+   if(snapshot){
+    const saved=snapshot.box?await unseal(key,snapshot.box,snapshot.box.format||''):{};
+    revision=snapshot.revision;delta=saved.delta||{};history=saved.history||[];loadGuests(saved.addedNames||[]);
+    sessionPin=pin;usingPublication=true;
+   }else{loadGuests([])}
+   access=a;$('zoom').value='fit';$('role').textContent=a.role==='edit'?'Редактор':'Просмотр';
    $('gate').hidden=true;$('app').hidden=false;$('logout').hidden=false;
-   message('Подключаю общую рассадку…');render();await refresh(true);
+   updateView();
+   if(usingPublication){message('Опубликованная рассадка · подключаю общие правки…');void connectLive(pin)}
+   else{message('Подключаю общую рассадку…');await refresh(true)}
  }catch{access=null;$('gate').hidden=false;$('app').hidden=true;$('logout').hidden=true;prompt.textContent=failure}
  finally{field.value='';paintDots();entering=false;field.readOnly=false;panel.classList.remove('busy');if(!$('gate').hidden)$('dots').classList.add('shake')}
 }
