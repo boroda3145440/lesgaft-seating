@@ -55,4 +55,17 @@
   <p id="guesthint" aria-live="polite"></p>
   <div class="buttons"><button id="guestcancel" type="button">Отмена</button><button class="primary" type="submit">Добавить</button></div>
 </form></dialog>
-<link rel="stylesheet" href="./banquet.css?v=events1"><link rel="stylesheet" href="./portal.css?v=2"><script type="module" src="./app.mjs?v=portal2"></script></body></html>
+<dialog id="b-dialog" aria-labelledby="b-edit-title"><form id="b-edit-form">
+  <h2 id="b-edit-title">Пересадить гостя</h2>
+  <label id="b-filter-label">Поиск гостя<input id="b-filter" type="search" autocomplete="off" placeholder="Фамилия или организация"></label>
+  <label id="b-guest-label">Гость<select id="b-guest"></select></label>
+  <div id="b-new-fields" hidden>
+    <label>ФИО нового гостя<input id="b-new-name" maxlength="160" autocomplete="off"></label>
+    <label>Должность<input id="b-new-role" maxlength="250"></label>
+    <label>Организация<input id="b-new-org" maxlength="250"></label>
+  </div>
+  <label>Куда посадить<select id="b-destination"></select></label>
+  <p id="b-edit-error" role="status"></p>
+  <div class="buttons"><button type="button" id="b-cancel">Отмена</button><button type="submit" class="primary" id="b-submit">Сохранить</button></div>
+</form></dialog>
+<link rel="stylesheet" href="./banquet.css?v=seats3"><link rel="stylesheet" href="./portal.css?v=2"><script type="module" src="./app.mjs?v=seats3"></script></body></html>

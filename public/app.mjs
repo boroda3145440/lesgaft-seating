@@ -1,11 +1,13 @@
-import {aes,bytes,derive,seal,unseal} from './crypto.mjs?v=3';
-import {openBanquet,selectBanquetView} from './banquet.mjs?v=portal2';
+import {aes,bytes,derive,unseal} from './crypto.mjs?v=3';
+import {openBanquet,selectBanquetView,syncBanquet} from './banquet.mjs?v=seats3';
+import {readState,writeState} from './shared-state.mjs';
 import {pagesAccess} from './pages-access.mjs';
 const $=id=>document.getElementById(id);
 const api=['localhost','127.0.0.1'].includes(location.hostname)?'/state':'https://lesgaft-seating-sync.successfulvine16.chatgpt.site/state';
 let base,key,access,current,delta={},history=[],revision=0,online=false,busy=false,polling=false;
 let row=1,selected=null,from=null,changes=false;
 let banquet=false;
+let banquetChanges=null;
 let section='concert';
 let transferGateReady=false,transferKeyPromise;
 const guestFormat='seating-guests-v2';
@@ -64,9 +66,9 @@ async function refresh(manual=false){
   }
   const update=next.revision!==revision;
   if(update){
-   const record=next.box?await unseal(key,next.box,next.box.format||''):{delta:{},history:[]};
+   const record=await readState(key,next.box);
    if(next.revision<revision||busy)return;
-   loadGuests(record.addedNames||[]);delta=record.delta;history=record.history;revision=next.revision;from=null;
+   loadGuests(record.addedNames||[]);delta=record.delta||{};history=record.history||[];banquetChanges=record.banquet||null;revision=next.revision;from=null;
   }
   const reconnect=!online;online=true;
   if(update||reconnect||manual)updateView();
@@ -124,7 +126,7 @@ async function enterPin(value){
    protocolOrder=new Map((base.protocolOrder||[]).map((label,i)=>[label,i]));
    failure='Код принят. Браузер не смог открыть схему. Открой ссылку в обновлённом браузере.';
    if(snapshot){
-    const saved=snapshot.box?await unseal(key,snapshot.box,snapshot.box.format||''):{};
+    const saved=await readState(key,snapshot.box);banquetChanges=saved.banquet||null;
     revision=snapshot.revision;delta=saved.delta||{};history=saved.history||[];loadGuests(saved.addedNames||[]);
     sessionPin=pin;usingPublication=true;
    }else{loadGuests([])}
@@ -273,9 +275,10 @@ function render(){
  $('banquet').hidden=!banquet;
  $('concert-views').hidden=banquet;
  $('app').querySelector('.topline h1').textContent=banquet?'Рассадка на банкете':'Рассадка на концерте';
- $('sync').hidden=banquet;$('refresh').hidden=banquet;
+ $('sync').hidden=banquet;$('refresh').hidden=banquet&&access?.role!=='edit';
  $('search').closest('.tools').hidden=banquet;
  if(banquet){
+  syncBanquet(banquetChanges,access?.role==='edit',online&&!busy,revision,saveBanquet);
   for(const id of ['hall','changes','hits','undo','addguest'])$(id).hidden=true;
   return;
  }
@@ -374,16 +377,21 @@ $('transfer-retry').onclick=()=>{
 window.addEventListener('hashchange',route);
 route();
 $('search').oninput=()=>{if(changes)renderChanges();renderSearch()};$('refresh').onclick=()=>refresh(true);
-async function save(next,h,expected,names=addedNames,success='Пересадка сохранена'){
+function saveBanquet(next,expected){
+ if(access?.role!=='edit')return false;
+ return save(delta,history,expected,addedNames,'Изменения банкета сохранены',next);
+}
+async function save(next,h,expected,names=addedNames,success='Пересадка сохранена',banquetState=banquetChanges){
  if(!online||busy||expected!==revision){message('Схема изменилась. Выбери место заново.',true);return false}
  busy=true;let failed=false;
  try{
   // Older clients must not decrypt, modify and re-save a record without its guest catalog.
   const format=names.length||h.some(entry=>entry.kind==='add')?guestFormat:'';
-  const box=await seal(key,{delta:next,history:h,addedNames:names},format);
-  if(format)box.format=format;
+  const record={delta:next,history:h,addedNames:names};
+  if(banquetState)record.banquet=banquetState;
+  const box=await writeState(key,record,format);
   const r=await request('PUT',{revision:expected,box});
-  loadGuests(names);delta=next;history=h;revision=r.revision;message(success);
+  loadGuests(names);delta=next;history=h;banquetChanges=banquetState;revision=r.revision;message(success);
  }
  catch(e){failed=true;message(e.status===409?'Другой редактор уже изменил рассадку. Обновляю схему.':'Не удалось подтвердить сохранение. Проверяю общую схему.',true)}
  finally{busy=false;updateView();if(failed){await refresh(true);await ask('Проверь места','Получена последняя доступная версия. Перед повтором проверь новое место гостя.',null)}}

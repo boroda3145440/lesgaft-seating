@@ -5,6 +5,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {aes,b64,bytes,derive,random,seal,unseal} from '../public/crypto.mjs';
 import {locator,maskId} from '../public/pages-access.mjs';
+import {readState} from '../public/shared-state.mjs';
 
 const privateDir=process.argv[2];
 if(!privateDir)throw Error('Pass the directory containing private login grants');
@@ -16,7 +17,7 @@ const response=await fetch('https://lesgaft-seating-sync.successfulvine16.chatgp
 if(!response.ok)throw Error('Cannot read current hall revision: '+response.status);
 const snapshot=await response.json();
 if(!Number.isSafeInteger(snapshot.revision)||snapshot.revision<0||(snapshot.revision>0&&!snapshot.box))throw Error('Invalid snapshot');
-if(snapshot.box)await unseal(await aes(bytes(viewer.raw)),snapshot.box,snapshot.box.format||'');
+if(snapshot.box)await readState(await aes(bytes(viewer.raw)),snapshot.box);
 
 const vaultFile=path.join(privateDir,'pages-view-locations.json');
 let vault={};

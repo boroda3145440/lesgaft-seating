@@ -13,6 +13,24 @@ const positions=[
 const numbers=[...positions.map(([n])=>n),0];
 let guests,loading=false,mode='map',selected=1,query='',sessionKey;
 let history,historyLoading=false,historyFailed=false;
+const capacity=10;
+let baseline,changes=null,editor=false,writable=false,revision=0,persist;
+let dialogTarget=null,dialogGuest=null,dialogRevision,feedback='';
+function occupants(n){return guests.filter(g=>g.table===n).length}
+function vacancy(n){return Math.max(0,capacity-occupants(n))}
+function applyAssignments(){
+ if(!baseline)return;
+ guests=[...baseline,...(changes?.added||[])].map(g=>{
+  const table=changes?.tables?.[g.id]??g.table;
+  return {...g,table,search:normalize([g.name,g.raw,g.role,g.org,g.status,tableName(table)].join(' '))};
+ }).sort((a,b)=>a.priority-b.priority||a.name.localeCompare(b.name,'ru'));
+}
+export function syncBanquet(state,canEdit,canSave,version,save){
+ const changed=state!==changes,redraw=changed||editor!==canEdit||writable!==canSave;
+ changes=state;editor=canEdit;writable=canSave;revision=version;persist=save;
+ if(changed)applyAssignments();
+ if(redraw)render();
+}
 function elem(tag,cls,text){
  const node=document.createElement(tag);
  if(cls)node.className=cls;
@@ -39,7 +57,11 @@ function drawMap(matches){
  for(const [n,x,y] of positions){
   const button=action(String(n),()=>choose(n,true),'b-table');
   button.style.left=x+'%';button.style.top=y+'%';
-  button.setAttribute('aria-label',tableName(n));
+  const free=vacancy(n);
+  button.setAttribute('aria-label',tableName(n)+', свободных мест: '+free);
+  button.title=tableName(n)+' · '+occupants(n)+' из '+capacity;
+  if(free)button.append(elem('span','b-free-badge','+'+free));
+  if(occupants(n)>capacity)button.append(elem('span','b-over-badge','!'));
   button.setAttribute('aria-pressed',String(!query&&selected===n));
   if(query)button.classList.add(matches.some(g=>g.table===n)?'b-match':'b-faded');
   floor.append(button);
@@ -50,19 +72,36 @@ function person(g,showTable){
  const item=elem('li','b-person'),name=elem('div','b-person-name');
  name.append(elem('strong','',g.name));
  if(showTable)name.append(action(tableName(g.table),()=>choose(g.table,true),'b-ref'));
+ if(editor){
+  const move=action('Пересадить',()=>openEditor(null,g.id),'b-move');
+  move.disabled=!writable;move.setAttribute('aria-label','Пересадить: '+g.name);name.append(move);
+ }
  item.append(name);
  if(g.role)item.append(elem('div','b-role',g.role));
  if(g.org)item.append(elem('div','b-org',g.org));
  if(g.status)item.append(elem('div','b-status-line',g.status));
  return item;
 }
-function roster(title,rows,showTable=false){
+function roster(title,rows,showTable=false,n=null){
  const wrap=elem('section','b-roster'),head=elem('div','b-roster-head');
- head.append(elem('h2','',title),elem('span','b-count',String(rows.length)));
+ const count=n===null||n===0?String(rows.length):occupants(n)+' из '+capacity;
+ head.append(elem('h2','',title),elem('span','b-count',count));
  wrap.append(head);
- if(!rows.length){wrap.append(elem('p','b-empty','Попробуй другую фамилию или часть названия.'));return wrap}
+ if(n===0&&!query&&editor){
+  const add=action('Добавить в резерв',()=>openEditor(0,null),'b-place');add.disabled=!writable;wrap.append(add);
+ }
+ if(n>0&&occupants(n)>capacity)wrap.append(elem('p','b-overflow','Сверх вместимости: '+(occupants(n)-capacity)));
  const ul=elem('ul','b-people');
- ul.append(...rows.map(g=>person(g,showTable)));wrap.append(ul);
+ ul.append(...rows.map(g=>person(g,showTable)));
+ if(n>0&&!query){
+  for(let i=0;i<vacancy(n);i++){
+   const line=elem('li','b-vacancy','Свободное место');
+   if(editor){const b=action('Посадить гостя',()=>openEditor(n,null),'b-move');b.disabled=!writable;line.append(b)}
+   ul.append(line);
+  }
+ }
+ if(!ul.children.length)ul.append(elem('li','b-empty',n===0?'В резерве пока никого нет.':'Гостей по этому запросу нет.'));
+ wrap.append(ul);
  return wrap;
 }
 function searchMatches(){
@@ -79,7 +118,7 @@ function render(){
  $('b-map-mode').setAttribute('aria-pressed',String(mode==='map'));
  $('b-list-mode').setAttribute('aria-pressed',String(mode==='list'));
  $('b-changes-mode').setAttribute('aria-pressed',String(mode==='changes'));
- $('b-status').textContent=query?'Найдено записей: '+matches.length:'';
+ $('b-status').textContent=query?'Найдено записей: '+matches.length:editor&&!writable?'Для сохранения пересадок требуется подключение к общей рассадке.':feedback;
  out.replaceChildren();
  if(mode==='changes'){
   $('b-status').textContent='';
@@ -88,7 +127,8 @@ function render(){
    else out.textContent='Загружаются изменения…';
    return;
   }
-  const rows=history.filter(h=>query.split(/\s+/).every(t=>h.search.includes(t)));
+  const recent=[...(changes?.moves||[])].reverse().map(h=>makeHistory({...h,name:guests.find(g=>g.id===h.id)?.name||h.name}));
+  const rows=[...recent,...history].filter(h=>query.split(/\s+/).every(t=>h.search.includes(t)));
   if(!rows.length){out.append(elem('p','b-empty',query?'Совпадений нет.':'Изменений в рассадке нет.'));return}
   const ul=elem('ul','b-people b-history');
   for(const h of rows){
@@ -98,15 +138,16 @@ function render(){
  }else if(mode==='map'){
   const layout=elem('div','b-layout'),left=elem('div','b-plan'),rail=elem('aside','b-panel');
   left.append(drawMap(matches));
+  if(guests.some(g=>g.table>0))left.append(elem('p','b-map-key','+ на схеме – число свободных мест. За каждым столом 10 мест.'));
   const pending=guests.filter(g=>!g.table).length;
   left.append(action('Резерв ('+pending+')',()=>choose(0,true),'b-unassigned'));
-  rail.id='b-roster';rail.append(query?roster('Результаты поиска',[...matches].sort((a,b)=>a.priority-b.priority),true):roster(tableName(selected),guests.filter(g=>g.table===selected)));
+  rail.id='b-roster';rail.append(query?roster('Результаты поиска',matches,true):roster(tableName(selected),guests.filter(g=>g.table===selected),false,selected));
   layout.append(left,rail);out.append(layout);
  }else{
   const grid=elem('div','b-groups');
   for(const n of numbers){
    const group=matches.filter(g=>g.table===n);
-   if(group.length)grid.append(roster(tableName(n),group));
+   if(group.length||!query)grid.append(roster(tableName(n),group,false,n));
   }
   if(!matches.length)grid.append(elem('p','b-empty','Попробуй другую фамилию или часть названия.'));
   out.append(grid);
@@ -126,13 +167,73 @@ async function loadHistory(){
   const response=await fetch('./banquet-history.json',{cache:'no-cache'});
   if(!response.ok)throw Error('load');
   const rows=await unseal(sessionKey,await response.json(),'banquet-history-v1');
-  history=rows.map(h=>{
-   const detail=h.to===null?'Исключение из рассадки · '+tableName(h.from):h.from===null?'Добавление в рассадку · '+tableName(h.to):tableName(h.from)+' → '+tableName(h.to);
-   return {...h,detail,search:normalize([h.name,h.role,h.org,detail].join(' '))};
-  });
+  history=rows.map(makeHistory);
  }catch{historyFailed=true}
  finally{historyLoading=false;render()}
 }
+function makeHistory(h){
+ const detail=h.to===null?'Исключение из рассадки · '+tableName(h.from):h.from===null?'Добавление в рассадку · '+tableName(h.to):tableName(h.from)+' → '+tableName(h.to);
+ return {...h,detail,search:normalize([h.name,h.role,h.org,detail].join(' '))};
+}
+function listCandidates(){
+ const field=$('b-guest'),previous=field.value,filter=normalize($('b-filter').value);
+ field.replaceChildren(new Option('Выбери гостя',''));
+ if(dialogTarget===0)field.add(new Option('Новый гость…','new'));
+ const candidates=guests.filter(g=>dialogGuest?g.id===dialogGuest:g.table!==dialogTarget&&g.search.includes(filter));
+ candidates.sort((a,b)=>(a.table!==0)-(b.table!==0)||a.name.localeCompare(b.name,'ru'));
+ for(const g of candidates)field.add(new Option(g.name+' · '+tableName(g.table),g.id));
+ if(dialogGuest)field.value=dialogGuest;
+ else if([...field.options].some(o=>o.value===previous))field.value=previous;
+ updateEditor();
+}
+function updateEditor(){
+ const isNew=$('b-guest').value==='new';
+ $('b-new-fields').hidden=!isNew;$('b-new-name').required=isNew;
+ $('b-submit').disabled=!$('b-guest').value||$('b-destination').value==='';
+}
+function openEditor(target,guestId){
+ if(!editor||!writable)return;
+ dialogRevision=revision;dialogTarget=target;dialogGuest=guestId;
+ const form=$('b-edit-form'),field=$('b-destination');
+ form.reset();$('b-edit-error').textContent='';
+ $('b-edit-title').textContent=guestId?'Пересадить гостя':target===0?'Добавить в резерв':'Посадить за стол '+target;
+ $('b-filter-label').hidden=Boolean(guestId);$('b-guest').disabled=Boolean(guestId);
+ const current=guests.find(g=>g.id===guestId);
+ field.replaceChildren(new Option('Выбери стол или резерв',''));
+ for(const n of [0,...numbers.filter(Boolean)]){
+  if(target!==null&&n!==target)continue;
+  const opt=new Option(tableName(n)+(n?' · свободно '+vacancy(n):''),String(n));
+  opt.disabled=current?.table===n||(n>0&&!vacancy(n));field.add(opt);
+ }
+ field.disabled=target!==null;field.value=target===null?'':String(target);
+ $('b-guest').value='';listCandidates();
+ $('b-dialog').showModal();(guestId?field:$('b-filter')).focus();
+}
+$('b-filter').oninput=listCandidates;
+$('b-guest').onchange=updateEditor;$('b-destination').onchange=updateEditor;
+$('b-cancel').onclick=()=>$('b-dialog').close();
+$('b-edit-form').onsubmit=async e=>{
+ e.preventDefault();
+ const error=$('b-edit-error'),value=$('b-guest').value,to=Number($('b-destination').value);
+ if(!editor||!writable||revision!==dialogRevision){error.textContent='Рассадка обновилась. Закрой окно и выбери место заново.';return}
+ if(!value||$('b-destination').value===''||!numbers.includes(to)||to>0&&!vacancy(to)){error.textContent='Выбери свободный стол или резерв.';return}
+ const added=[...(changes?.added||[])],tables={...changes?.tables};
+ let guest=guests.find(g=>g.id===value),from=guest?.table??null;
+ if(value==='new'&&to===0){
+  const name=$('b-new-name').value.trim(),role=$('b-new-role').value.trim(),org=$('b-new-org').value.trim();
+  if(!name||guests.some(g=>normalize(g.name)===normalize(name))){error.textContent=name?'Такой гость уже есть в рассадке. Выбери его из списка.':'Укажи ФИО гостя.';return}
+  guest={id:crypto.randomUUID(),name,role,org,status:'',raw:'',table:0,priority:Number.MAX_SAFE_INTEGER};
+  added.push(guest);
+ }else{
+  if(!guest||from===to)return;
+  tables[guest.id]=to;
+ }
+ const moves=[...(changes?.moves||[]).slice(-99),{id:guest.id,name:guest.name,from,to}];
+ $('b-dialog').close();feedback='';
+ if(await persist({added,tables,moves},dialogRevision)){
+  feedback=guest.name+' · '+tableName(to);choose(to);
+ }else{feedback='Проверь текущую рассадку перед повтором.';render()}
+};
 export async function openBanquet(key){
  if(guests||loading)return;
  sessionKey=key;
@@ -141,7 +242,7 @@ export async function openBanquet(key){
   const response=await fetch('./banquet.json',{cache:'no-cache'});
   if(!response.ok)throw Error('load');
   const data=await unseal(key,await response.json(),'banquet-v1');
-  guests=data.map(g=>({...g,search:normalize([g.name,g.raw,g.role,g.org,g.status,tableName(g.table)].join(' '))}));
+  baseline=data;applyAssignments();
   render();
   if(mode==='changes'&&!history&&!historyLoading)loadHistory();
  }catch{
