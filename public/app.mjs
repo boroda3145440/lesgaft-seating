@@ -5,7 +5,7 @@ import {pagesAccess} from './pages-access.mjs';
 const $=id=>document.getElementById(id);
 const api=['localhost','127.0.0.1'].includes(location.hostname)?'/state':'https://lesgaft-seating-sync.successfulvine16.chatgpt.site/state';
 let base,key,access,current,delta={},history=[],revision=0,online=false,busy=false,polling=false;
-let row=1,selected=null,from=null,changes=false;
+let row=1,selected=null,from=null,concertView='hall';
 let banquet=false;
 let banquetChanges=null;
 let section='concert';
@@ -253,20 +253,21 @@ function renderHall(){
   body.append(line);
  }
  map.replaceChildren(cols,head,body);markRow();$('rowselect').value=String(row);scaleMap();
- renderVacancies();
  view.scrollTop=top;view.scrollLeft=left;
  if(!positioned){sector('aisle');positioned=true}
 }
 for(const r of [...Array.from({length:25},(_,i)=>i+1),0])$('rowselect').add(new Option(r?'Ряд '+r:'Ряд не указан',String(r)));
 $('rowselect').onchange=e=>pickRow(Number(e.target.value));
 function selectSeat(k){
- if(changes)location.hash='concert';
- changes=false;selected=k;row=Number(k.split('-')[0]);$('search').value='';render();
+ if(concertView!=='hall'){
+  window.history.pushState(null,'','#concert');$('concerttab').hash='concert';
+ }
+ concertView='hall';selected=k;row=Number(k.split('-')[0]);$('search').value='';render();
  const seat=$('seat-'+(anchors.get(k)||k));
  if(seat){seat.scrollIntoView({block:'center',inline:'center'});seat.focus({preventScroll:true})}
 }
 function renderSearch(){
- const q=norm($('search').value),hits=$('hits');hits.replaceChildren();hits.hidden=!q||changes;if(hits.hidden)return;
+ const q=norm($('search').value),hits=$('hits');hits.replaceChildren();hits.hidden=!q||concertView!=='hall';if(hits.hidden)return;
  const matches=catalog.flatMap((p,id)=>norm(p.name).includes(q)?[id]:[]).sort(compareGuests);const now=addresses(current),was=addresses(base.before);
  const placed=matches.filter(id=>now[id].length||was[id].length);
  for(const id of placed.slice(0,40)){const dest=now[id].length?now[id]:was[id];for(const k of dest){
@@ -286,19 +287,24 @@ function render(){
  $('concert-views').hidden=banquet;
  $('app').querySelector('.topline h1').textContent=banquet?'Рассадка на банкете':'Рассадка на концерте';
  $('sync').hidden=banquet;$('refresh').hidden=banquet&&access?.role!=='edit';
- $('search').closest('.tools').hidden=banquet;
+ $('search').closest('.tools').hidden=banquet||concertView==='free';
  if(banquet){
   syncBanquet(banquetChanges,access?.role==='edit',online&&!busy,revision,saveBanquet);
-  for(const id of ['hall','changes','hits','undo','addguest'])$(id).hidden=true;
+  for(const id of ['hall','changes','free-seats','hits','undo','addguest'])$(id).hidden=true;
   return;
  }
- $('hall').hidden=changes;$('changes').hidden=!changes;$('halltab').setAttribute('aria-pressed',String(!changes));$('changetab').setAttribute('aria-pressed',String(changes));
+ for(const [view,panel,tab] of [['hall','hall','halltab'],['free','free-seats','freetab'],['changes','changes','changetab']]){
+  $(panel).hidden=concertView!==view;$(tab).setAttribute('aria-pressed',String(concertView===view));
+ }
+ const free=vacantSeats();$('freetab').textContent='Свободные места ('+free.length+')';
  $('undo').hidden=access.role!=='edit';$('undo').disabled=!online||busy||!history.length;
  $('undo').textContent=history[history.length-1]?.kind==='add'?'Отменить добавление':'Отменить пересадку';
  $('addguest').hidden=access.role!=='edit';$('addguest').disabled=!online||busy;
- if(changes)renderChanges();else renderHall();renderSearch();
+ if(concertView==='changes')renderChanges();else if(concertView==='free')renderVacancies(free);else renderHall();
+ renderSearch();
 }
 $('halltab').onclick=()=>{location.hash='concert'};
+$('freetab').onclick=()=>{location.hash='concert/free'};
 $('changetab').onclick=()=>{location.hash='concert/changes'};
 $('filter').onchange=renderChanges;
 const transferFrame=$('transfer-frame');
@@ -367,9 +373,11 @@ window.addEventListener('message',e=>{
 });
 function route(){
  const [area,view='']=location.hash.slice(1).split('/');
+ const previousSection=section;
  section=['concert','banquet','transfers'].includes(area)?area:'concert';
- banquet=section==='banquet';from=null;
- if(section==='concert'){changes=view==='changes';$('concerttab').hash=changes?'concert/changes':'concert'}
+ banquet=section==='banquet';
+ if(previousSection!=='concert'||section!=='concert'||view==='changes')from=null;
+ if(section==='concert'){concertView=['changes','free'].includes(view)?view:'hall';$('concerttab').hash=concertView==='hall'?'concert':'concert/'+concertView}
  if(banquet){
   const mode=['list','reserve','changes'].includes(view)?view:'map';
   $('banquettab').hash=mode==='map'?'banquet':'banquet/'+mode;
@@ -386,7 +394,7 @@ $('transfer-retry').onclick=()=>{
 };
 window.addEventListener('hashchange',route);
 route();
-$('search').oninput=()=>{if(changes)renderChanges();renderSearch()};$('refresh').onclick=()=>refresh(true);
+$('search').oninput=()=>{if(concertView==='changes')renderChanges();renderSearch()};$('refresh').onclick=()=>refresh(true);
 function saveBanquet(next,expected){
  if(access?.role!=='edit')return false;
  return save(delta,history,expected,addedNames,'Изменения банкета сохранены',next);
@@ -416,18 +424,17 @@ function vacantSeats(){
  }
  return seats;
 }
-function renderVacancies(){
- const seats=vacantSeats(),groups=new Map(),list=$('free-list');
- $('free-count').textContent='Свободные места ('+seats.length+')';
- for(const k of seats){
+function renderVacancies(seats){
+ const groups=new Map(),list=$('free-list');
+ $('free-hint').textContent=!seats.length?'':from?'Выбери новое место для '+name(current[from])+'.':online&&access.role==='edit'?'Нажми на номер места, чтобы посадить гостя.':'Нажми на номер места, чтобы увидеть его на схеме.';
+ for(const k of [...seats].sort((a,b)=>a.localeCompare(b,'ru',{numeric:true}))){
   const [r,n]=k.split('-');
   if(!groups.has(r)){
    const group=el('div',null,'vacancy-row');group.append(el('strong','Ряд '+r));groups.set(r,group);
   }
   const place=button(n,()=>{
    if(from){void choose(k);return}
-   selectSeat(k);
-   if(online&&access.role==='edit')openGuestForm(k);
+   if(online&&access.role==='edit')openGuestForm(k);else selectSeat(k);
   });
   place.dataset.seat=k;place.setAttribute('aria-label',loc(k)+' · свободно');groups.get(r).append(place);
  }
